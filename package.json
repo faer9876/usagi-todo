@@ -1,0 +1,55 @@
+{
+  "name": "usagi-todo",
+  "version": "1.0.0",
+  "description": "Usagi-themed Windows Todo List — portable .exe you can share like an APK",
+  "main": "electron/main.js",
+  "author": "anymate",
+  "license": "MIT",
+  "scripts": {
+    "dev": "concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
+    "build": "vite build",
+    "start": "vite build && electron .",
+    "dist": "vite build && electron-builder --win portable",
+    "pack": "vite build && electron-builder --dir"
+  },
+  "build": {
+    "appId": "com.anymate.usagitodo",
+    "productName": "UsagiTodo",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "backgrounds/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "backgrounds",
+        "to": "backgrounds",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "artifactName": "UsagiTodo-Portable.${ext}"
+    },
+    "portable": {
+      "artifactName": "UsagiTodo-Portable.${ext}"
+    }
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "vite": "^5.4.11",
+    "wait-on": "^8.0.1"
+  }
+}

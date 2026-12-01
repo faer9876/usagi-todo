@@ -1,0 +1,334 @@
+import usagiBgUrl from './assets/usagi-bg.svg';
+
+const api = window.usagiTodo;
+
+const DEFAULT_BG = usagiBgUrl;
+const BG_KEY = 'usagi-todo-bg';
+const FILTER_KEY = 'usagi-todo-filter';
+
+/** @type {Array<any>} */
+let todos = [];
+let filter = localStorage.getItem(FILTER_KEY) || 'all';
+let customBackgrounds = [];
+
+const els = {
+  form: document.getElementById('todoForm'),
+  title: document.getElementById('todoTitle'),
+  important: document.getElementById('todoImportant'),
+  color: document.getElementById('todoColor'),
+  remindAt: document.getElementById('todoRemindAt'),
+  list: document.getElementById('todoList'),
+  empty: document.getElementById('emptyState'),
+  stats: document.getElementById('statsLabel'),
+  bgImage: document.getElementById('bgImage'),
+  bgToggle: document.getElementById('bgToggle'),
+  bgDialog: document.getElementById('bgDialog'),
+  bgOptions: document.getElementById('bgOptions'),
+  bgClose: document.getElementById('bgClose'),
+  editDialog: document.getElementById('editDialog'),
+  editForm: document.getElementById('editForm'),
+  editId: document.getElementById('editId'),
+  editTitle: document.getElementById('editTitle'),
+  editImportant: document.getElementById('editImportant'),
+  editColor: document.getElementById('editColor'),
+  editRemindAt: document.getElementById('editRemindAt'),
+  editCancel: document.getElementById('editCancel'),
+  testNotifyBtn: document.getElementById('testNotifyBtn'),
+};
+
+function uid() {
+  if (crypto.randomUUID) {
+    return crypto.randomUUID();
+  }
+  return `t-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function toLocalInputValue(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function fromLocalInputValue(value) {
+  if (!value) return null;
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toISOString();
+}
+
+function formatRemind(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('ko-KR', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+async function persist() {
+  if (api?.saveTodos) {
+    await api.saveTodos(todos);
+  } else {
+    localStorage.setItem('usagi-todo-data', JSON.stringify(todos));
+  }
+}
+
+async function loadTodos() {
+  if (api?.getTodos) {
+    todos = (await api.getTodos()) || [];
+  } else {
+    try {
+      todos = JSON.parse(localStorage.getItem('usagi-todo-data') || '[]');
+    } catch {
+      todos = [];
+    }
+  }
+}
+
+function filteredTodos() {
+  switch (filter) {
+    case 'active':
+      return todos.filter((t) => !t.done);
+    case 'done':
+      return todos.filter((t) => t.done);
+    case 'important':
+      return todos.filter((t) => t.important);
+    default:
+      return todos.slice();
+  }
+}
+
+function render() {
+  const items = filteredTodos().sort((a, b) => {
+    if (a.done !== b.done) return a.done ? 1 : -1;
+    if (a.important !== b.important) return a.important ? -1 : 1;
+    return (b.createdAt || 0) - (a.createdAt || 0);
+  });
+
+  els.list.innerHTML = '';
+  els.empty.classList.toggle('visible', items.length === 0);
+
+  for (const todo of items) {
+    const li = document.createElement('li');
+    li.className = `todo-item${todo.done ? ' done' : ''}${todo.important ? ' important' : ''}`;
+    li.style.setProperty('--accent', todo.color || '#FF8FAB');
+
+    const check = document.createElement('button');
+    check.type = 'button';
+    check.className = 'check-btn';
+    check.title = todo.done ? '미완료로' : '완료';
+    check.addEventListener('click', () => toggleDone(todo.id));
+
+    const main = document.createElement('div');
+    main.className = 'todo-main';
+    const title = document.createElement('p');
+    title.className = 'todo-title';
+    title.textContent = todo.title;
+    main.appendChild(title);
+
+    const meta = document.createElement('div');
+    meta.className = 'todo-meta';
+    if (todo.important) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = '중요';
+      meta.appendChild(badge);
+    }
+    if (todo.remindAt) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = `알림 ${formatRemind(todo.remindAt)}${todo.notified ? ' · 알림됨' : ''}`;
+      meta.appendChild(badge);
+    }
+    if (meta.childNodes.length) {
+      main.appendChild(meta);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'todo-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'icon-btn';
+    editBtn.textContent = '수정';
+    editBtn.addEventListener('click', () => openEdit(todo));
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'icon-btn';
+    delBtn.textContent = '삭제';
+    delBtn.addEventListener('click', () => removeTodo(todo.id));
+
+    actions.append(editBtn, delBtn);
+    li.append(check, main, actions);
+    els.list.appendChild(li);
+  }
+
+  const activeCount = todos.filter((t) => !t.done).length;
+  const importantCount = todos.filter((t) => t.important && !t.done).length;
+  els.stats.textContent = `진행 ${activeCount} · 중요 ${importantCount} · 전체 ${todos.length}`;
+}
+
+async function addTodo(event) {
+  event.preventDefault();
+  const title = els.title.value.trim();
+  if (!title) return;
+
+  const remindAt = fromLocalInputValue(els.remindAt.value);
+  todos.push({
+    id: uid(),
+    title,
+    done: false,
+    important: els.important.checked,
+    color: els.color.value || '#FF8FAB',
+    remindAt,
+    notified: false,
+    createdAt: Date.now(),
+  });
+
+  els.form.reset();
+  els.color.value = '#FF8FAB';
+  await persist();
+  render();
+  els.title.focus();
+}
+
+async function toggleDone(id) {
+  const todo = todos.find((t) => t.id === id);
+  if (!todo) return;
+  todo.done = !todo.done;
+  await persist();
+  render();
+}
+
+async function removeTodo(id) {
+  todos = todos.filter((t) => t.id !== id);
+  await persist();
+  render();
+}
+
+function openEdit(todo) {
+  els.editId.value = todo.id;
+  els.editTitle.value = todo.title;
+  els.editImportant.checked = Boolean(todo.important);
+  els.editColor.value = todo.color || '#FF8FAB';
+  els.editRemindAt.value = toLocalInputValue(todo.remindAt);
+  els.editDialog.showModal();
+}
+
+async function saveEdit(event) {
+  event.preventDefault();
+  const id = els.editId.value;
+  const todo = todos.find((t) => t.id === id);
+  if (!todo) {
+    els.editDialog.close();
+    return;
+  }
+
+  const nextRemind = fromLocalInputValue(els.editRemindAt.value);
+  if (nextRemind !== todo.remindAt) {
+    todo.notified = false;
+  }
+
+  todo.title = els.editTitle.value.trim();
+  todo.important = els.editImportant.checked;
+  todo.color = els.editColor.value || '#FF8FAB';
+  todo.remindAt = nextRemind;
+
+  await persist();
+  els.editDialog.close();
+  render();
+}
+
+function applyBackground(src) {
+  els.bgImage.src = src;
+  localStorage.setItem(BG_KEY, src);
+}
+
+function renderBgOptions() {
+  els.bgOptions.innerHTML = '';
+  const current = localStorage.getItem(BG_KEY) || DEFAULT_BG;
+  const options = [{ name: '기본 우사기', dataUrl: DEFAULT_BG }, ...customBackgrounds];
+
+  for (const opt of options) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `bg-option${opt.dataUrl === current ? ' selected' : ''}`;
+    const img = document.createElement('img');
+    img.src = opt.dataUrl;
+    img.alt = opt.name;
+    const label = document.createElement('span');
+    label.textContent = opt.name;
+    btn.append(img, label);
+    btn.addEventListener('click', () => {
+      applyBackground(opt.dataUrl);
+      renderBgOptions();
+    });
+    els.bgOptions.appendChild(btn);
+  }
+}
+
+async function initBackgrounds() {
+  if (api?.listBackgrounds) {
+    customBackgrounds = await api.listBackgrounds();
+  }
+  const saved = localStorage.getItem(BG_KEY);
+  const customMatch = customBackgrounds.find((b) => b.dataUrl === saved);
+  applyBackground(customMatch ? customMatch.dataUrl : DEFAULT_BG);
+}
+
+function bindFilters() {
+  document.querySelectorAll('.filter-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.filter === filter);
+    btn.addEventListener('click', () => {
+      filter = btn.dataset.filter;
+      localStorage.setItem(FILTER_KEY, filter);
+      document.querySelectorAll('.filter-btn').forEach((b) => {
+        b.classList.toggle('active', b.dataset.filter === filter);
+      });
+      render();
+    });
+  });
+}
+
+async function init() {
+  bindFilters();
+  await loadTodos();
+  await initBackgrounds();
+  render();
+
+  els.form.addEventListener('submit', addTodo);
+  els.editForm.addEventListener('submit', saveEdit);
+  els.editCancel.addEventListener('click', () => els.editDialog.close());
+
+  els.bgToggle.addEventListener('click', () => {
+    renderBgOptions();
+    els.bgDialog.showModal();
+  });
+  els.bgClose.addEventListener('click', () => els.bgDialog.close());
+
+  els.testNotifyBtn.addEventListener('click', async () => {
+    if (api?.testNotify) {
+      await api.testNotify('우사기가 알림을 보냈어요!');
+    } else if ('Notification' in window) {
+      const permission = await Notification.requestPermission();
+      if (permission === 'granted') {
+        new Notification('Usagi Todo', { body: '우사기가 알림을 보냈어요!' });
+      }
+    }
+  });
+
+  if (api?.onTodosChanged) {
+    api.onTodosChanged((next) => {
+      todos = next || [];
+      render();
+    });
+  }
+}
+
+init();

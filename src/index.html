@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="ko">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob:; script-src 'self';"
+    />
+    <title>Usagi Todo</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <div class="bg-layer" id="bgLayer" aria-hidden="true">
+        <img id="bgImage" class="bg-image" src="./assets/usagi-bg.svg" alt="" />
+      </div>
+
+      <header class="header">
+        <div class="brand">
+          <span class="brand-mark" aria-hidden="true">🐰</span>
+          <div>
+            <h1>Usagi Todo</h1>
+            <p class="tagline">우사기와 함께하는 일정</p>
+          </div>
+        </div>
+        <button type="button" class="ghost-btn" id="bgToggle" title="배경 바꾸기">배경</button>
+      </header>
+
+      <form class="composer" id="todoForm">
+        <input
+          type="text"
+          id="todoTitle"
+          class="input title-input"
+          placeholder="할 일을 적어주세요"
+          maxlength="120"
+          required
+          autocomplete="off"
+        />
+        <div class="composer-row">
+          <label class="chip">
+            <input type="checkbox" id="todoImportant" />
+            중요
+          </label>
+          <label class="chip color-chip">
+            색
+            <input type="color" id="todoColor" value="#FF8FAB" />
+          </label>
+          <label class="chip time-chip">
+            알림
+            <input type="datetime-local" id="todoRemindAt" />
+          </label>
+          <button type="submit" class="primary-btn">추가</button>
+        </div>
+      </form>
+
+      <div class="filters">
+        <button type="button" class="filter-btn active" data-filter="all">전체</button>
+        <button type="button" class="filter-btn" data-filter="active">진행</button>
+        <button type="button" class="filter-btn" data-filter="done">완료</button>
+        <button type="button" class="filter-btn" data-filter="important">중요</button>
+      </div>
+
+      <main class="list-panel">
+        <ul id="todoList" class="todo-list"></ul>
+        <p id="emptyState" class="empty-state">아직 일정이 없어요. 위에서 추가해 보세요!</p>
+      </main>
+
+      <footer class="footer">
+        <span id="statsLabel">0개</span>
+        <button type="button" class="ghost-btn" id="testNotifyBtn">알림 테스트</button>
+      </footer>
+    </div>
+
+    <dialog id="editDialog" class="dialog">
+      <form method="dialog" id="editForm" class="dialog-body">
+        <h2>일정 수정</h2>
+        <input type="hidden" id="editId" />
+        <label>
+          제목
+          <input type="text" id="editTitle" class="input" required maxlength="120" />
+        </label>
+        <label class="chip">
+          <input type="checkbox" id="editImportant" />
+          중요
+        </label>
+        <label class="chip color-chip">
+          색
+          <input type="color" id="editColor" value="#FF8FAB" />
+        </label>
+        <label>
+          알림 시각
+          <input type="datetime-local" id="editRemindAt" class="input" />
+        </label>
+        <div class="dialog-actions">
+          <button type="button" class="ghost-btn" id="editCancel">취소</button>
+          <button type="submit" class="primary-btn" value="save">저장</button>
+        </div>
+      </form>
+    </dialog>
+
+    <dialog id="bgDialog" class="dialog">
+      <div class="dialog-body">
+        <h2>배경 선택</h2>
+        <p class="hint">기본 일러스트 또는 <code>backgrounds/</code> 폴더의 이미지</p>
+        <div id="bgOptions" class="bg-options"></div>
+        <div class="dialog-actions">
+          <button type="button" class="ghost-btn" id="bgClose">닫기</button>
+        </div>
+      </div>
+    </dialog>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

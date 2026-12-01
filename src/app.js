@@ -37,7 +37,12 @@ const els = {
   editRemindAt: document.getElementById('editRemindAt'),
   editCancel: document.getElementById('editCancel'),
   testNotifyBtn: document.getElementById('testNotifyBtn'),
+  versionLabel: document.getElementById('versionLabel'),
+  updateBtn: document.getElementById('updateBtn'),
 };
+
+/** @type {{ updateAvailable?: boolean, latest?: string, downloadUrl?: string, releaseUrl?: string } | null} */
+let updateInfo = null;
 
 function uid() {
   if (crypto.randomUUID) {
@@ -322,12 +327,39 @@ function bindFilters() {
   });
 }
 
+async function initUpdateCheck() {
+  if (!api?.getVersion || !api?.checkUpdate || !els.updateBtn || !els.versionLabel) {
+    return;
+  }
+
+  try {
+    const version = await api.getVersion();
+    els.versionLabel.textContent = `v${version}`;
+  } catch {
+    els.versionLabel.textContent = '';
+  }
+
+  try {
+    updateInfo = await api.checkUpdate();
+    if (updateInfo?.updateAvailable) {
+      els.updateBtn.hidden = false;
+      els.updateBtn.textContent = `업데이트 v${updateInfo.latest}`;
+      els.updateBtn.title = `새 버전 v${updateInfo.latest} 받기`;
+    } else {
+      els.updateBtn.hidden = true;
+    }
+  } catch {
+    els.updateBtn.hidden = true;
+  }
+}
+
 async function init() {
   bindFilters();
   await loadTodos();
   await initBackgrounds();
   await initLogo();
   render();
+  initUpdateCheck();
 
   els.form.addEventListener('submit', addTodo);
   els.editForm.addEventListener('submit', saveEdit);
@@ -342,6 +374,13 @@ async function init() {
     els.bgDialog.showModal();
   });
   els.bgClose.addEventListener('click', () => els.bgDialog.close());
+
+  els.updateBtn?.addEventListener('click', async () => {
+    const url = updateInfo?.downloadUrl || updateInfo?.releaseUrl;
+    if (api?.openUpdate) {
+      await api.openUpdate(url);
+    }
+  });
 
   els.testNotifyBtn.addEventListener('click', async () => {
     if (api?.testNotify) {

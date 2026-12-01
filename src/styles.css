@@ -431,6 +431,45 @@ input {
   font-size: 0.85rem;
 }
 
+.footer-left,
+.footer-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.version-label {
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.update-btn {
+  border: none;
+  cursor: pointer;
+  border-radius: 999px;
+  padding: 8px 12px;
+  background: linear-gradient(135deg, #ff8fab, #f06292);
+  color: white;
+  font-weight: 700;
+  box-shadow: 0 6px 14px rgba(240, 98, 146, 0.35);
+  animation: pulse-update 1.8s ease-in-out infinite;
+}
+
+.update-btn:hover {
+  transform: translateY(-1px);
+}
+
+@keyframes pulse-update {
+  0%,
+  100% {
+    box-shadow: 0 6px 14px rgba(240, 98, 146, 0.35);
+  }
+  50% {
+    box-shadow: 0 6px 18px rgba(240, 98, 146, 0.55);
+  }
+}
+
 .dialog {
   border: none;
   border-radius: 20px;

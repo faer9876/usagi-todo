@@ -1,8 +1,9 @@
-const { app, BrowserWindow, ipcMain, Notification, nativeImage } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
+const UPDATE_REPO = 'faer9876/usagi-todo';
 let mainWindow = null;
 let reminderTimer = null;
 
@@ -301,5 +302,83 @@ ipcMain.handle('brand:getLogo', () => {
 
 ipcMain.handle('notify:test', (_event, title) => {
   showReminder({ title: title || '테스트 알림' });
+  return true;
+});
+
+function parseVersionParts(version) {
+  return String(version || '')
+    .replace(/^v/i, '')
+    .split(/[.-]/)
+    .filter(Boolean)
+    .map((part) => {
+      const n = parseInt(part, 10);
+      return Number.isNaN(n) ? 0 : n;
+    });
+}
+
+function isRemoteNewer(remoteVersion, localVersion) {
+  const remote = parseVersionParts(remoteVersion);
+  const local = parseVersionParts(localVersion);
+  const len = Math.max(remote.length, local.length);
+  for (let i = 0; i < len; i += 1) {
+    const r = remote[i] || 0;
+    const l = local[i] || 0;
+    if (r > l) return true;
+    if (r < l) return false;
+  }
+  return false;
+}
+
+async function checkForUpdate() {
+  const current = app.getVersion();
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'UsagiTodo-Updater',
+        },
+      }
+    );
+    if (!res.ok) {
+      return { updateAvailable: false, current, error: `HTTP ${res.status}` };
+    }
+    const data = await res.json();
+    const latestTag = data.tag_name || '';
+    const latest = latestTag.replace(/^v/i, '');
+    const asset = (data.assets || []).find((item) =>
+      /UsagiTodo-Portable\.exe$/i.test(item.name || '')
+    );
+    return {
+      updateAvailable: isRemoteNewer(latest, current),
+      current,
+      latest,
+      releaseUrl: data.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`,
+      downloadUrl: asset
+        ? asset.browser_download_url
+        : data.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`,
+    };
+  } catch (err) {
+    return {
+      updateAvailable: false,
+      current,
+      error: err && err.message ? err.message : 'update check failed',
+    };
+  }
+}
+
+ipcMain.handle('app:getVersion', () => app.getVersion());
+
+ipcMain.handle('app:checkUpdate', async () => {
+  return checkForUpdate();
+});
+
+ipcMain.handle('app:openUpdate', async (_event, url) => {
+  const target =
+    typeof url === 'string' && url.startsWith('https://')
+      ? url
+      : `https://github.com/${UPDATE_REPO}/releases/latest`;
+  await shell.openExternal(target);
   return true;
 });

@@ -119,7 +119,7 @@ function render() {
   for (const todo of items) {
     const li = document.createElement('li');
     li.className = `todo-item${todo.done ? ' done' : ''}${todo.important ? ' important' : ''}`;
-    li.style.setProperty('--accent', todo.color || '#F0C94A');
+    li.style.setProperty('--item-accent', todo.color || '#F0C94A');
 
     const check = document.createElement('button');
     check.type = 'button';

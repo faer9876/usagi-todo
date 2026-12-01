@@ -40,21 +40,24 @@
           required
           autocomplete="off"
         />
-        <div class="composer-row">
+
+        <div class="composer-tools">
           <label class="chip">
             <input type="checkbox" id="todoImportant" />
-            중요
+            <span>중요</span>
           </label>
           <label class="chip color-chip">
-            색
+            <span>색</span>
             <input type="color" id="todoColor" value="#F0C94A" />
           </label>
-          <label class="chip time-chip">
-            알림
-            <input type="datetime-local" id="todoRemindAt" />
-          </label>
-          <button type="submit" class="primary-btn">추가</button>
         </div>
+
+        <label class="field field-inline">
+          <span class="field-label">알림</span>
+          <input type="datetime-local" id="todoRemindAt" class="input input-datetime" />
+        </label>
+
+        <button type="submit" class="primary-btn primary-btn-block">추가</button>
       </form>
 
       <div class="filters">
@@ -79,22 +82,28 @@
       <form method="dialog" id="editForm" class="dialog-body">
         <h2>일정 수정</h2>
         <input type="hidden" id="editId" />
-        <label>
-          제목
+
+        <label class="field">
+          <span class="field-label">제목</span>
           <input type="text" id="editTitle" class="input" required maxlength="120" />
         </label>
-        <label class="chip">
-          <input type="checkbox" id="editImportant" />
-          중요
+
+        <div class="composer-tools">
+          <label class="chip">
+            <input type="checkbox" id="editImportant" />
+            <span>중요</span>
+          </label>
+          <label class="chip color-chip">
+            <span>색</span>
+            <input type="color" id="editColor" value="#F0C94A" />
+          </label>
+        </div>
+
+        <label class="field">
+          <span class="field-label">알림 시각</span>
+          <input type="datetime-local" id="editRemindAt" class="input input-datetime" />
         </label>
-        <label class="chip color-chip">
-          색
-          <input type="color" id="editColor" value="#F0C94A" />
-        </label>
-        <label>
-          알림 시각
-          <input type="datetime-local" id="editRemindAt" class="input" />
-        </label>
+
         <div class="dialog-actions">
           <button type="button" class="ghost-btn" id="editCancel">취소</button>
           <button type="submit" class="primary-btn" value="save">저장</button>

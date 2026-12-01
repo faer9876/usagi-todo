@@ -37,14 +37,24 @@ function fileToDataUrl(fullPath) {
   return `data:${mimeForExt(ext)};base64,${buf.toString('base64')}`;
 }
 
-function findAssetFile(baseNames) {
-  const dirs = [];
-  const besideExe = path.join(path.dirname(process.execPath), 'backgrounds');
-  const besideRoot = path.dirname(process.execPath);
-  if (!isDev) {
-    dirs.push(besideExe, besideRoot);
+/** Folder that contains UsagiTodo-Portable.exe (not the temp unpack dir). */
+function getAppRootDir() {
+  if (isDev) {
+    return path.join(__dirname, '..');
   }
-  dirs.push(getBackgroundsDir());
+  // electron-builder portable sets this to the directory of the .exe the user launched
+  if (process.env.PORTABLE_EXECUTABLE_DIR) {
+    return process.env.PORTABLE_EXECUTABLE_DIR;
+  }
+  if (process.env.PORTABLE_EXECUTABLE_FILE) {
+    return path.dirname(process.env.PORTABLE_EXECUTABLE_FILE);
+  }
+  return path.dirname(process.execPath);
+}
+
+function findAssetFile(baseNames) {
+  const root = getAppRootDir();
+  const dirs = [path.join(root, 'backgrounds'), root];
   if (isDev) {
     dirs.push(path.join(__dirname, '..', 'backgrounds'));
   }
@@ -120,9 +130,8 @@ function writeStore(data) {
 }
 
 function getBackgroundsDir() {
-  // Prefer a folder next to the .exe so users can drop their own images.
-  const besideExe = path.join(path.dirname(process.execPath), 'backgrounds');
-  if (!isDev && fs.existsSync(besideExe)) {
+  const besideExe = path.join(getAppRootDir(), 'backgrounds');
+  if (fs.existsSync(besideExe)) {
     return besideExe;
   }
   if (isDev) {
@@ -130,9 +139,14 @@ function getBackgroundsDir() {
   }
   const packaged = path.join(process.resourcesPath, 'backgrounds');
   if (fs.existsSync(packaged)) {
-    return packaged;
+    // Still prefer creating/using the folder next to the real portable exe.
+    try {
+      fs.mkdirSync(besideExe, { recursive: true });
+      return besideExe;
+    } catch {
+      return packaged;
+    }
   }
-  // Create beside the portable exe on first run so the path is obvious.
   try {
     fs.mkdirSync(besideExe, { recursive: true });
     return besideExe;
@@ -275,6 +289,10 @@ ipcMain.handle('todos:save', (_event, todos) => {
 
 ipcMain.handle('backgrounds:list', () => {
   return listCustomBackgrounds();
+});
+
+ipcMain.handle('backgrounds:path', () => {
+  return getBackgroundsDir();
 });
 
 ipcMain.handle('brand:getLogo', () => {

@@ -25,6 +25,7 @@ const els = {
   bgDialog: document.getElementById('bgDialog'),
   bgOptions: document.getElementById('bgOptions'),
   bgClose: document.getElementById('bgClose'),
+  bgHint: document.getElementById('bgHint'),
   brandLogo: document.getElementById('brandLogo'),
   brandFallback: document.getElementById('brandFallback'),
   editDialog: document.getElementById('editDialog'),
@@ -252,6 +253,16 @@ function applyBackground(src) {
   localStorage.setItem(BG_KEY, src);
 }
 
+async function refreshBackgroundsHint() {
+  if (!els.bgHint) return;
+  if (api?.getBackgroundsPath) {
+    const p = await api.getBackgroundsPath();
+    els.bgHint.innerHTML = p
+      ? `이미지 폴더: <code>${p}</code><br/>logo.png=헤더 / 그 외=아래에서 선택`
+      : '기본 일러스트 또는 <code>backgrounds/</code> 폴더의 이미지';
+  }
+}
+
 function renderBgOptions() {
   els.bgOptions.innerHTML = '';
   const current = localStorage.getItem(BG_KEY) || DEFAULT_BG;
@@ -322,7 +333,11 @@ async function init() {
   els.editForm.addEventListener('submit', saveEdit);
   els.editCancel.addEventListener('click', () => els.editDialog.close());
 
-  els.bgToggle.addEventListener('click', () => {
+  els.bgToggle.addEventListener('click', async () => {
+    if (api?.listBackgrounds) {
+      customBackgrounds = await api.listBackgrounds();
+    }
+    await refreshBackgroundsHint();
     renderBgOptions();
     els.bgDialog.showModal();
   });

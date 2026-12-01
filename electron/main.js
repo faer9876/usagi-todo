@@ -1,10 +1,90 @@
-const { app, BrowserWindow, ipcMain, Notification } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 let mainWindow = null;
 let reminderTimer = null;
+
+const RESERVED_ASSET_NAMES = new Set([
+  'logo.png',
+  'logo.jpg',
+  'logo.jpeg',
+  'logo.webp',
+  'logo.gif',
+  'logo.svg',
+  'icon.png',
+  'icon.jpg',
+  'icon.jpeg',
+  'icon.webp',
+  'icon.gif',
+  'icon.ico',
+]);
+
+function mimeForExt(ext) {
+  const e = ext.toLowerCase();
+  if (e === 'svg') return 'image/svg+xml';
+  if (e === 'jpg' || e === 'jpeg') return 'image/jpeg';
+  if (e === 'webp') return 'image/webp';
+  if (e === 'gif') return 'image/gif';
+  if (e === 'ico') return 'image/x-icon';
+  return 'image/png';
+}
+
+function fileToDataUrl(fullPath) {
+  const buf = fs.readFileSync(fullPath);
+  const ext = path.extname(fullPath).slice(1).toLowerCase();
+  return `data:${mimeForExt(ext)};base64,${buf.toString('base64')}`;
+}
+
+function findAssetFile(baseNames) {
+  const dirs = [];
+  const besideExe = path.join(path.dirname(process.execPath), 'backgrounds');
+  const besideRoot = path.dirname(process.execPath);
+  if (!isDev) {
+    dirs.push(besideExe, besideRoot);
+  }
+  dirs.push(getBackgroundsDir());
+  if (isDev) {
+    dirs.push(path.join(__dirname, '..', 'backgrounds'));
+  }
+
+  const seen = new Set();
+  for (const dir of dirs) {
+    if (!dir || seen.has(dir) || !fs.existsSync(dir)) continue;
+    seen.add(dir);
+    for (const name of baseNames) {
+      const full = path.join(dir, name);
+      if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+        return full;
+      }
+    }
+  }
+  return null;
+}
+
+function getCustomLogoDataUrl() {
+  const file = findAssetFile([
+    'logo.png',
+    'logo.jpg',
+    'logo.jpeg',
+    'logo.webp',
+    'logo.gif',
+    'logo.svg',
+  ]);
+  return file ? fileToDataUrl(file) : null;
+}
+
+function getCustomIconPath() {
+  return findAssetFile([
+    'icon.png',
+    'icon.ico',
+    'icon.jpg',
+    'icon.jpeg',
+    'icon.webp',
+    'logo.png',
+  ]);
+}
 
 function getDataDir() {
   const dir = path.join(app.getPath('userData'), 'data');
@@ -69,29 +149,19 @@ function listCustomBackgrounds() {
   return fs
     .readdirSync(dir)
     .filter((name) => /\.(png|jpe?g|webp|gif|svg)$/i.test(name))
+    .filter((name) => !RESERVED_ASSET_NAMES.has(name.toLowerCase()))
     .map((name) => {
       const full = path.join(dir, name);
-      const buf = fs.readFileSync(full);
-      const ext = path.extname(name).slice(1).toLowerCase();
-      const mime =
-        ext === 'svg'
-          ? 'image/svg+xml'
-          : ext === 'jpg' || ext === 'jpeg'
-            ? 'image/jpeg'
-            : ext === 'webp'
-              ? 'image/webp'
-              : ext === 'gif'
-                ? 'image/gif'
-                : 'image/png';
       return {
         name,
-        dataUrl: `data:${mime};base64,${buf.toString('base64')}`,
+        dataUrl: fileToDataUrl(full),
       };
     });
 }
 
 function createWindow() {
-  mainWindow = new BrowserWindow({
+  const iconPath = getCustomIconPath();
+  const winOptions = {
     width: 420,
     height: 720,
     minWidth: 360,
@@ -105,7 +175,12 @@ function createWindow() {
       nodeIntegration: false,
       sandbox: false,
     },
-  });
+  };
+  if (iconPath) {
+    winOptions.icon = nativeImage.createFromPath(iconPath);
+  }
+
+  mainWindow = new BrowserWindow(winOptions);
 
   if (isDev) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
@@ -200,6 +275,10 @@ ipcMain.handle('todos:save', (_event, todos) => {
 
 ipcMain.handle('backgrounds:list', () => {
   return listCustomBackgrounds();
+});
+
+ipcMain.handle('brand:getLogo', () => {
+  return getCustomLogoDataUrl();
 });
 
 ipcMain.handle('notify:test', (_event, title) => {

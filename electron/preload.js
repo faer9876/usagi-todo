@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld('usagiTodo', {
   getTodos: () => ipcRenderer.invoke('todos:get'),
   saveTodos: (todos) => ipcRenderer.invoke('todos:save', todos),
   listBackgrounds: () => ipcRenderer.invoke('backgrounds:list'),
+  getLogo: () => ipcRenderer.invoke('brand:getLogo'),
   testNotify: (title) => ipcRenderer.invoke('notify:test', title),
   onTodosChanged: (callback) => {
     const handler = (_event, todos) => callback(todos);

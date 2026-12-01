@@ -10,19 +10,21 @@ Release: https://github.com/faer9876/usagi-todo/releases
 
 SmartScreen이 뜨면 **추가 정보 → 실행**
 
-## 배경 이미지 직접 바꾸기 (소스 수정 없이)
+## 이미지 직접 바꾸기 (소스 수정 없이)
 
-1. exe와 **같은 폴더**에 `backgrounds` 폴더 만들기
-2. 원하는 이미지(PNG/JPG 등) 넣기
-3. 앱 실행 → 오른쪽 위 **배경** 버튼에서 선택
+exe와 **같은 폴더**에 `backgrounds`를 만들고 파일을 넣습니다.
 
 ```
 UsagiTodo-Portable.exe
 backgrounds/
-  my-image.png
+  logo.png      # 왼쪽 위 원형 로고
+  icon.png      # 창/작업표시줄 아이콘
+  my-bg.png     # 배경 (앱에서 "배경"으로 선택)
 ```
 
-자세한 내용: `backgrounds/README.txt`
+- `logo.png` / `icon.png` → 앱 **재시작** 후 반영  
+- 배경 이미지 → 앱 안 **배경** 버튼으로 선택  
+- 자세한 내용: `backgrounds/README.txt`
 
 ## 기능
 

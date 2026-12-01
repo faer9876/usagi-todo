@@ -25,6 +25,8 @@ const els = {
   bgDialog: document.getElementById('bgDialog'),
   bgOptions: document.getElementById('bgOptions'),
   bgClose: document.getElementById('bgClose'),
+  brandLogo: document.getElementById('brandLogo'),
+  brandFallback: document.getElementById('brandFallback'),
   editDialog: document.getElementById('editDialog'),
   editForm: document.getElementById('editForm'),
   editId: document.getElementById('editId'),
@@ -273,6 +275,19 @@ function renderBgOptions() {
   }
 }
 
+async function initLogo() {
+  if (!api?.getLogo || !els.brandLogo || !els.brandFallback) return;
+  const logo = await api.getLogo();
+  if (logo) {
+    els.brandLogo.src = logo;
+    els.brandLogo.hidden = false;
+    els.brandFallback.hidden = true;
+  } else {
+    els.brandLogo.hidden = true;
+    els.brandFallback.hidden = false;
+  }
+}
+
 async function initBackgrounds() {
   if (api?.listBackgrounds) {
     customBackgrounds = await api.listBackgrounds();
@@ -300,6 +315,7 @@ async function init() {
   bindFilters();
   await loadTodos();
   await initBackgrounds();
+  await initLogo();
   render();
 
   els.form.addEventListener('submit', addTodo);

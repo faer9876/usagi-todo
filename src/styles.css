@@ -1,14 +1,14 @@
 @import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
 
 :root {
-  --pink: #ff8fab;
-  --pink-deep: #f06292;
-  --cream: #fff5f7;
-  --cream-soft: #ffe8ef;
-  --ink: #4a3040;
-  --muted: #8a6a78;
-  --card: rgba(255, 255, 255, 0.82);
-  --shadow: 0 12px 40px rgba(240, 98, 146, 0.18);
+  --pink: #f0c94a;
+  --pink-deep: #e0a820;
+  --cream: #fffbeb;
+  --cream-soft: #fff3c4;
+  --ink: #3a2f28;
+  --muted: #8a7a5c;
+  --card: rgba(255, 255, 255, 0.84);
+  --shadow: 0 12px 40px rgba(224, 168, 32, 0.2);
   --radius: 18px;
   --font: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
 }
@@ -89,7 +89,7 @@ input {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: linear-gradient(145deg, #ffd1dc, #ff8fab);
+  background: linear-gradient(145deg, #fff6c8, #f0c94a);
   box-shadow: var(--shadow);
   font-size: 22px;
 }
@@ -132,7 +132,7 @@ input {
 
 .input {
   width: 100%;
-  border: 1.5px solid rgba(240, 98, 146, 0.25);
+  border: 1.5px solid rgba(224, 168, 32, 0.35);
   border-radius: 12px;
   padding: 10px 12px;
   background: rgba(255, 255, 255, 0.9);

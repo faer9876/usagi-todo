@@ -116,7 +116,7 @@ function render() {
   for (const todo of items) {
     const li = document.createElement('li');
     li.className = `todo-item${todo.done ? ' done' : ''}${todo.important ? ' important' : ''}`;
-    li.style.setProperty('--accent', todo.color || '#FF8FAB');
+    li.style.setProperty('--accent', todo.color || '#F0C94A');
 
     const check = document.createElement('button');
     check.type = 'button';
@@ -185,14 +185,14 @@ async function addTodo(event) {
     title,
     done: false,
     important: els.important.checked,
-    color: els.color.value || '#FF8FAB',
+    color: els.color.value || '#F0C94A',
     remindAt,
     notified: false,
     createdAt: Date.now(),
   });
 
   els.form.reset();
-  els.color.value = '#FF8FAB';
+  els.color.value = '#F0C94A';
   await persist();
   render();
   els.title.focus();
@@ -216,7 +216,7 @@ function openEdit(todo) {
   els.editId.value = todo.id;
   els.editTitle.value = todo.title;
   els.editImportant.checked = Boolean(todo.important);
-  els.editColor.value = todo.color || '#FF8FAB';
+  els.editColor.value = todo.color || '#F0C94A';
   els.editRemindAt.value = toLocalInputValue(todo.remindAt);
   els.editDialog.showModal();
 }
@@ -237,7 +237,7 @@ async function saveEdit(event) {
 
   todo.title = els.editTitle.value.trim();
   todo.important = els.editImportant.checked;
-  todo.color = els.editColor.value || '#FF8FAB';
+  todo.color = els.editColor.value || '#F0C94A';
   todo.remindAt = nextRemind;
 
   await persist();

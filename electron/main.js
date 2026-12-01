@@ -40,6 +40,11 @@ function writeStore(data) {
 }
 
 function getBackgroundsDir() {
+  // Prefer a folder next to the .exe so users can drop their own images.
+  const besideExe = path.join(path.dirname(process.execPath), 'backgrounds');
+  if (!isDev && fs.existsSync(besideExe)) {
+    return besideExe;
+  }
   if (isDev) {
     return path.join(__dirname, '..', 'backgrounds');
   }
@@ -47,7 +52,13 @@ function getBackgroundsDir() {
   if (fs.existsSync(packaged)) {
     return packaged;
   }
-  return path.join(__dirname, '..', 'backgrounds');
+  // Create beside the portable exe on first run so the path is obvious.
+  try {
+    fs.mkdirSync(besideExe, { recursive: true });
+    return besideExe;
+  } catch {
+    return packaged;
+  }
 }
 
 function listCustomBackgrounds() {
@@ -86,7 +97,7 @@ function createWindow() {
     minWidth: 360,
     minHeight: 560,
     title: 'Usagi Todo',
-    backgroundColor: '#FFF5F7',
+    backgroundColor: '#FFFBEB',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

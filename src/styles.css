@@ -541,6 +541,31 @@ input {
   overflow: hidden;
 }
 
+.footer.marquee {
+  justify-content: flex-start;
+  padding: 3px 0;
+}
+
+.marquee-track {
+  display: flex;
+  width: max-content;
+  white-space: nowrap;
+  animation: marquee-scroll 18s linear infinite;
+}
+
+.marquee-track span {
+  padding-right: 48px;
+}
+
+@keyframes marquee-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
 .settings-chip {
   width: 100%;
   justify-content: flex-start;

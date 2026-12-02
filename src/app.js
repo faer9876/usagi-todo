@@ -52,7 +52,6 @@ const els = {
   endDate: document.getElementById('todoEndDate'),
   list: document.getElementById('todoList'),
   empty: document.getElementById('emptyState'),
-  stats: document.getElementById('statsLabel'),
   bgImage: document.getElementById('bgImage'),
   bgToggle: document.getElementById('bgToggle'),
   bgDialog: document.getElementById('bgDialog'),
@@ -553,7 +552,6 @@ function render() {
     els.list.appendChild(li);
   }
 
-  els.stats.textContent = `전체 ${todos.length}개`;
 }
 
 async function addTodo(event) {

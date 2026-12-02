@@ -82,15 +82,15 @@ export function isOutOfRange(todo, day = new Date()) {
 }
 
 /**
- * 0 today+important, 1 today, 2 no date, 3 upcoming, 4 out-of-range, 90 done
+ * 0 today+important, 1 today, 2 no date+important, 3 no date,
+ * 4 upcoming, 5 past, 90 done
  */
 export function sortRank(todo, day = new Date()) {
   if (todo?.done) return 90;
-  if (isActiveOnDate(todo, day) && todo.important) return 0;
-  if (isActiveOnDate(todo, day)) return 1;
-  if (hasNoDateTime(todo)) return 2;
-  if (isUpcoming(todo, day)) return 3;
-  return 4;
+  if (isActiveOnDate(todo, day)) return todo.important ? 0 : 1;
+  if (hasNoDateTime(todo)) return todo.important ? 2 : 3;
+  if (isUpcoming(todo, day)) return 4;
+  return 5;
 }
 
 export function upcomingKey(todo) {
@@ -106,7 +106,7 @@ export function compareByCategory(a, b, day = new Date()) {
   const rb = sortRank(b, day);
   if (ra !== rb) return ra - rb;
 
-  if (ra === 3) {
+  if (ra === 4) {
     const ka = upcomingKey(a);
     const kb = upcomingKey(b);
     if (ka !== kb) return ka - kb;
@@ -115,15 +115,23 @@ export function compareByCategory(a, b, day = new Date()) {
   return (a?.createdAt || 0) - (b?.createdAt || 0);
 }
 
-/** Display order: manual drag order wins, done stays last. */
+/** Display order: group rank first, then manual drag order inside the group. */
 export function compareTodos(a, b, day = new Date()) {
-  if (Boolean(a?.done) !== Boolean(b?.done)) return a?.done ? 1 : -1;
+  const ra = sortRank(a, day);
+  const rb = sortRank(b, day);
+  if (ra !== rb) return ra - rb;
+
+  if (ra === 4) {
+    const ka = upcomingKey(a);
+    const kb = upcomingKey(b);
+    if (ka !== kb) return ka - kb;
+  }
 
   const oa = Number.isFinite(a?.order) ? a.order : Number.MAX_SAFE_INTEGER;
   const ob = Number.isFinite(b?.order) ? b.order : Number.MAX_SAFE_INTEGER;
   if (oa !== ob) return oa - ob;
 
-  return compareByCategory(a, b, day);
+  return (a?.createdAt || 0) - (b?.createdAt || 0);
 }
 
 export function reindexByCategory(list, day = new Date()) {

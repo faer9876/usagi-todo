@@ -173,22 +173,52 @@ function getStableIconDir() {
   return dir;
 }
 
+/** PNG-in-ICO container; Windows shell (taskbar pin, shortcuts) only accepts .ico. */
+function buildIcoFromImage(img) {
+  const sizes = [256, 48, 32, 16];
+  const pngs = sizes.map((size) =>
+    img.resize({ width: size, height: size, quality: 'best' }).toPNG()
+  );
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(sizes.length, 4);
+
+  const entries = Buffer.alloc(16 * sizes.length);
+  let offset = 6 + entries.length;
+  sizes.forEach((size, i) => {
+    const base = i * 16;
+    entries.writeUInt8(size >= 256 ? 0 : size, base);
+    entries.writeUInt8(size >= 256 ? 0 : size, base + 1);
+    entries.writeUInt8(0, base + 2);
+    entries.writeUInt8(0, base + 3);
+    entries.writeUInt16LE(1, base + 4);
+    entries.writeUInt16LE(32, base + 6);
+    entries.writeUInt32LE(pngs[i].length, base + 8);
+    entries.writeUInt32LE(offset, base + 12);
+    offset += pngs[i].length;
+  });
+  return Buffer.concat([header, entries, ...pngs]);
+}
+
 /** Copy user icon to a stable path so taskbar pin keeps it after relaunch. */
 function ensureStableAppIcon() {
   const source = getCustomIconPath();
   const dir = getStableIconDir();
   const pngPath = path.join(dir, 'app-icon.png');
+  const icoPath = path.join(dir, 'app-icon.ico');
 
   if (source) {
     try {
+      if (path.extname(source).toLowerCase() === '.ico') {
+        fs.copyFileSync(source, icoPath);
+        return icoPath;
+      }
       const img = nativeImage.createFromPath(source);
       if (!img.isEmpty()) {
-        const sized = img.resize({ width: 256, height: 256, quality: 'best' });
-        fs.writeFileSync(pngPath, sized.toPNG());
-        const ext = path.extname(source).toLowerCase() || '.png';
-        const rawPath = path.join(dir, `app-icon-raw${ext}`);
-        fs.copyFileSync(source, rawPath);
-        return ext === '.ico' ? rawPath : pngPath;
+        fs.writeFileSync(pngPath, img.resize({ width: 256, height: 256, quality: 'best' }).toPNG());
+        fs.writeFileSync(icoPath, buildIcoFromImage(img));
+        return icoPath;
       }
       return source;
     } catch {
@@ -197,6 +227,7 @@ function ensureStableAppIcon() {
   }
 
   // Update/relaunch fallback: reuse previously saved icon.
+  if (fs.existsSync(icoPath)) return icoPath;
   if (fs.existsSync(pngPath)) return pngPath;
   return getStableLogoFallbackPath();
 }
@@ -231,6 +262,45 @@ function syncStartMenuShortcut(iconPath) {
     shell.writeShortcutLink(shortcutPath, operation, options);
   } catch {
     // ignore shortcut failures
+  }
+  syncPinnedTaskbarShortcuts(iconPath);
+}
+
+function syncPinnedTaskbarShortcuts(iconPath) {
+  if (process.platform !== 'win32' || !iconPath || !fs.existsSync(iconPath)) return;
+  const pinnedDir = path.join(
+    app.getPath('appData'),
+    'Microsoft',
+    'Internet Explorer',
+    'Quick Launch',
+    'User Pinned',
+    'TaskBar'
+  );
+  let names = [];
+  try {
+    names = fs.readdirSync(pinnedDir).filter((n) => n.toLowerCase().endsWith('.lnk'));
+  } catch {
+    return;
+  }
+  const exePath = getLaunchExePath();
+  for (const name of names) {
+    const lnk = path.join(pinnedDir, name);
+    try {
+      const info = shell.readShortcutLink(lnk);
+      const target = String(info.target || '').toLowerCase();
+      const ours =
+        info.appUserModelId === APP_USER_MODEL_ID ||
+        /usagitodo/.test(path.basename(target)) ||
+        (exePath && target === exePath.toLowerCase());
+      if (!ours) continue;
+      shell.writeShortcutLink(lnk, 'update', {
+        icon: iconPath,
+        iconIndex: 0,
+        appUserModelId: APP_USER_MODEL_ID,
+      });
+    } catch {
+      // ignore unreadable shortcuts
+    }
   }
 }
 

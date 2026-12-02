@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Notification, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, nativeImage, shell, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -273,6 +273,68 @@ function listCustomBackgrounds() {
     });
 }
 
+const IMAGE_FILTER = {
+  name: 'Images',
+  extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'],
+};
+
+function ensureBackgroundsDir() {
+  const dir = getBackgroundsDir();
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function uniqueBackgroundName(dir, originalName) {
+  let base = path.basename(originalName || 'background.png');
+  if (!/\.(png|jpe?g|webp|gif|svg)$/i.test(base)) {
+    base = `${base}.png`;
+  }
+  if (RESERVED_ASSET_NAMES.has(base.toLowerCase())) {
+    base = `upload-${base}`;
+  }
+  const ext = path.extname(base);
+  const stem = path.basename(base, ext);
+  let candidate = base;
+  let i = 1;
+  while (fs.existsSync(path.join(dir, candidate))) {
+    candidate = `${stem}-${i}${ext}`;
+    i += 1;
+  }
+  return candidate;
+}
+
+function clearLogoFiles(dir) {
+  for (const name of [
+    'logo.png',
+    'logo.jpg',
+    'logo.jpeg',
+    'logo.webp',
+    'logo.gif',
+    'logo.svg',
+  ]) {
+    const full = path.join(dir, name);
+    if (fs.existsSync(full)) {
+      try {
+        fs.unlinkSync(full);
+      } catch {
+        // ignore
+      }
+    }
+  }
+}
+
+async function pickImageFile(title) {
+  const result = await dialog.showOpenDialog(mainWindow || undefined, {
+    title,
+    properties: ['openFile'],
+    filters: [IMAGE_FILTER],
+  });
+  if (result.canceled || !result.filePaths || !result.filePaths[0]) {
+    return null;
+  }
+  return result.filePaths[0];
+}
+
 function createWindow() {
   const iconPath = getCustomIconPath();
   const winOptions = {
@@ -444,8 +506,48 @@ ipcMain.handle('backgrounds:openFolder', async () => {
   return { ok: !result, error: result || null, path: dir };
 });
 
+ipcMain.handle('backgrounds:import', async () => {
+  const src = await pickImageFile('배경 이미지 선택');
+  if (!src) {
+    return { ok: false, canceled: true };
+  }
+  const dir = ensureBackgroundsDir();
+  const name = uniqueBackgroundName(dir, path.basename(src));
+  const dest = path.join(dir, name);
+  fs.copyFileSync(src, dest);
+  return {
+    ok: true,
+    name,
+    dataUrl: fileToDataUrl(dest),
+    path: dest,
+  };
+});
+
 ipcMain.handle('brand:getLogo', () => {
   return getCustomLogoDataUrl();
+});
+
+ipcMain.handle('brand:importLogo', async () => {
+  const src = await pickImageFile('프로필(로고) 이미지 선택');
+  if (!src) {
+    return { ok: false, canceled: true };
+  }
+  const dir = ensureBackgroundsDir();
+  const ext = path.extname(src).toLowerCase();
+  const safeExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(ext)
+    ? ext
+    : '.png';
+  clearLogoFiles(dir);
+  // Also clear logo files next to exe root if present.
+  clearLogoFiles(getAppRootDir());
+  const dest = path.join(dir, `logo${safeExt}`);
+  fs.copyFileSync(src, dest);
+  return {
+    ok: true,
+    name: path.basename(dest),
+    dataUrl: fileToDataUrl(dest),
+    path: dest,
+  };
 });
 
 ipcMain.handle('app:getPaths', () => {

@@ -633,11 +633,57 @@ input {
   word-break: break-all;
 }
 
+.upload-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.upload-row .ghost-btn {
+  flex: 1 1 120px;
+}
+
+.profile-preview {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--cream-soft);
+  border: 1px solid var(--line);
+}
+
+.profile-preview img,
+.profile-preview #profilePreviewFallback {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+}
+
+.profile-preview #profilePreviewFallback {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #fff6c8, #f0c94a);
+  font-size: 1.1rem;
+}
+
+.profile-preview-label {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.dialog-actions-wrap {
+  flex-wrap: wrap;
+}
+
 .bg-options {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  max-height: 280px;
+  max-height: 240px;
   overflow: auto;
 }
 

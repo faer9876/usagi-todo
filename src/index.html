@@ -185,10 +185,19 @@
 
     <dialog id="bgDialog" class="dialog">
       <div class="dialog-body">
-        <h2>배경 선택</h2>
+        <h2>배경 · 프로필</h2>
         <p class="hint" id="bgHint">기본 일러스트 또는 <code>backgrounds/</code> 폴더의 이미지</p>
+        <div class="upload-row">
+          <button type="button" class="ghost-btn" id="bgUploadBtn">배경 업로드</button>
+          <button type="button" class="ghost-btn" id="logoUploadBtn">프로필 업로드</button>
+        </div>
+        <div class="profile-preview" id="profilePreview">
+          <img id="profilePreviewImg" alt="" hidden />
+          <span id="profilePreviewFallback">★</span>
+          <span class="profile-preview-label">프로필(헤더)</span>
+        </div>
         <div id="bgOptions" class="bg-options"></div>
-        <div class="dialog-actions">
+        <div class="dialog-actions dialog-actions-wrap">
           <button type="button" class="ghost-btn" id="bgOpenFolder">폴더 열기</button>
           <button type="button" class="ghost-btn" id="bgClose">닫기</button>
         </div>

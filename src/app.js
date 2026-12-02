@@ -47,8 +47,13 @@ const els = {
   bgClose: document.getElementById('bgClose'),
   bgOpenFolder: document.getElementById('bgOpenFolder'),
   bgHint: document.getElementById('bgHint'),
+  bgUploadBtn: document.getElementById('bgUploadBtn'),
+  logoUploadBtn: document.getElementById('logoUploadBtn'),
+  profilePreviewImg: document.getElementById('profilePreviewImg'),
+  profilePreviewFallback: document.getElementById('profilePreviewFallback'),
   brandLogo: document.getElementById('brandLogo'),
   brandFallback: document.getElementById('brandFallback'),
+  brandMark: document.getElementById('brandMark'),
   editDialog: document.getElementById('editDialog'),
   editForm: document.getElementById('editForm'),
   editId: document.getElementById('editId'),
@@ -517,8 +522,60 @@ async function refreshBackgroundsHint() {
   if (api?.getBackgroundsPath) {
     const p = await api.getBackgroundsPath();
     els.bgHint.innerHTML = p
-      ? `이미지 폴더: <code>${p}</code><br/>logo/icon.png = 헤더 · bg.png 등 = 아래에서 선택(또는 자동)`
-      : '기본 일러스트 또는 <code>backgrounds/</code> 폴더의 이미지';
+      ? `폴더에 넣거나 아래에서 업로드할 수 있어요.<br/><code>${p}</code>`
+      : '기본 일러스트, 폴더 이미지, 또는 직접 업로드';
+  }
+}
+
+function applyLogoDataUrl(dataUrl) {
+  if (dataUrl) {
+    if (els.brandLogo) {
+      els.brandLogo.src = dataUrl;
+      els.brandLogo.hidden = false;
+    }
+    if (els.brandFallback) els.brandFallback.hidden = true;
+    if (els.profilePreviewImg) {
+      els.profilePreviewImg.src = dataUrl;
+      els.profilePreviewImg.hidden = false;
+    }
+    if (els.profilePreviewFallback) els.profilePreviewFallback.hidden = true;
+    return;
+  }
+  if (els.brandLogo) els.brandLogo.hidden = true;
+  if (els.brandFallback) els.brandFallback.hidden = false;
+  if (els.profilePreviewImg) els.profilePreviewImg.hidden = true;
+  if (els.profilePreviewFallback) els.profilePreviewFallback.hidden = false;
+}
+
+async function uploadBackground() {
+  if (!api?.importBackground) {
+    alert('이 환경에서는 업로드를 지원하지 않아요. 폴더 열기로 이미지를 넣어 주세요.');
+    return;
+  }
+  try {
+    const result = await api.importBackground();
+    if (!result || result.canceled || !result.ok) return;
+    if (api.listBackgrounds) {
+      customBackgrounds = await api.listBackgrounds();
+    }
+    applyBackgroundByName(result.name);
+    renderBgOptions();
+  } catch (err) {
+    alert(`배경 업로드 실패\n${err && err.message ? err.message : err}`);
+  }
+}
+
+async function uploadLogo() {
+  if (!api?.importLogo) {
+    alert('이 환경에서는 업로드를 지원하지 않아요. backgrounds 폴더에 logo.png를 넣어 주세요.');
+    return;
+  }
+  try {
+    const result = await api.importLogo();
+    if (!result || result.canceled || !result.ok) return;
+    applyLogoDataUrl(result.dataUrl || null);
+  } catch (err) {
+    alert(`프로필 업로드 실패\n${err && err.message ? err.message : err}`);
   }
 }
 
@@ -552,16 +609,9 @@ function renderBgOptions() {
 }
 
 async function initLogo() {
-  if (!api?.getLogo || !els.brandLogo || !els.brandFallback) return;
+  if (!api?.getLogo) return;
   const logo = await api.getLogo();
-  if (logo) {
-    els.brandLogo.src = logo;
-    els.brandLogo.hidden = false;
-    els.brandFallback.hidden = true;
-  } else {
-    els.brandLogo.hidden = true;
-    els.brandFallback.hidden = false;
-  }
+  applyLogoDataUrl(logo || null);
 }
 
 async function initBackgrounds() {
@@ -734,6 +784,7 @@ async function init() {
       customBackgrounds = await api.listBackgrounds();
     }
     await refreshBackgroundsHint();
+    await initLogo();
     renderBgOptions();
     els.bgDialog.showModal();
   });
@@ -743,6 +794,15 @@ async function init() {
       await api.openBackgroundsFolder();
     }
   });
+  els.bgUploadBtn?.addEventListener('click', uploadBackground);
+  els.logoUploadBtn?.addEventListener('click', uploadLogo);
+  els.brandMark?.addEventListener('click', async () => {
+    await uploadLogo();
+  });
+  if (els.brandMark) {
+    els.brandMark.style.cursor = 'pointer';
+    els.brandMark.title = '프로필 이미지 변경';
+  }
 
   if (api?.onUpdateProgress) {
     api.onUpdateProgress((payload) => {

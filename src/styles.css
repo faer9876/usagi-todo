@@ -246,13 +246,27 @@ input {
   accent-color: var(--accent-deep);
 }
 
-.color-chip input[type='color'] {
-  width: 28px;
+.color-palette {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.color-swatch {
+  width: 22px;
   height: 22px;
-  border: none;
-  background: transparent;
-  padding: 0;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 0 1px rgba(58, 47, 40, 0.18);
   cursor: pointer;
+  padding: 0;
+  background: center / cover no-repeat;
+}
+
+.color-swatch.selected {
+  box-shadow: 0 0 0 2px var(--accent-deep);
+  transform: scale(1.08);
 }
 
 .primary-btn,
@@ -318,21 +332,22 @@ input {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 6px;
+  gap: 3px;
 }
 
 .todo-item {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 8px;
-  align-items: start;
-  padding: 9px 10px 9px 12px;
-  border-radius: 12px;
+  gap: 6px;
+  align-items: center;
+  padding: 4px 8px 4px 10px;
+  border-radius: 10px;
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--line);
   position: relative;
   overflow: hidden;
   animation: pop-in 0.25s ease;
+  min-height: 0;
 }
 
 .todo-item::before {
@@ -341,7 +356,7 @@ input {
   left: 0;
   top: 0;
   bottom: 0;
-  width: 5px;
+  width: 4px;
   background: var(--item-accent, var(--accent));
 }
 
@@ -366,19 +381,19 @@ input {
 }
 
 .check-btn {
-  width: 24px;
-  height: 24px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   border: 2px solid var(--item-accent, var(--accent));
   background: white;
   cursor: pointer;
-  margin-top: 2px;
+  margin-top: 0;
   flex-shrink: 0;
 }
 
 .todo-item.done .check-btn {
   background: var(--item-accent, var(--accent));
-  box-shadow: inset 0 0 0 4px white;
+  box-shadow: inset 0 0 0 3px white;
 }
 
 .todo-main {
@@ -388,33 +403,35 @@ input {
 .todo-title {
   margin: 0;
   font-weight: 700;
+  font-size: 0.9rem;
   word-break: break-word;
-  line-height: 1.35;
+  line-height: 1.2;
 }
 
 .todo-meta {
-  margin-top: 6px;
+  margin-top: 1px;
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
   color: var(--muted);
-  font-size: 0.78rem;
+  font-size: 0.68rem;
 }
 
 .badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
+  gap: 3px;
+  padding: 0 6px;
   border-radius: 999px;
   background: var(--cream-soft);
+  line-height: 1.4;
 }
 
 .todo-actions {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
-  align-items: stretch;
+  flex-direction: row;
+  gap: 0;
+  align-items: center;
 }
 
 .icon-btn {
@@ -422,9 +439,9 @@ input {
   background: transparent;
   color: var(--muted);
   cursor: pointer;
-  padding: 6px 8px;
-  border-radius: 8px;
-  font-size: 0.8rem;
+  padding: 2px 5px;
+  border-radius: 6px;
+  font-size: 0.7rem;
   white-space: nowrap;
   text-align: center;
 }

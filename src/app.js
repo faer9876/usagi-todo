@@ -6,6 +6,18 @@ const DEFAULT_BG = usagiBgUrl;
 const BG_KEY = 'usagi-todo-bg-name';
 const FILTER_KEY = 'usagi-todo-filter';
 const DEFAULT_BG_NAME = '__default__';
+const DEFAULT_COLOR = '#F0C94A';
+const PRESET_COLORS = [
+  '#F0C94A',
+  '#FF8FAB',
+  '#FF6B6B',
+  '#FF9F43',
+  '#6BCB77',
+  '#4D96FF',
+  '#9B59B6',
+  '#95A5A6',
+  '#3A2F28',
+];
 
 /** @type {Array<any>} */
 let todos = [];
@@ -46,7 +58,41 @@ const els = {
   addDialog: document.getElementById('addDialog'),
   addOpenBtn: document.getElementById('addOpenBtn'),
   addCancel: document.getElementById('addCancel'),
+  todoColorPalette: document.getElementById('todoColorPalette'),
+  editColorPalette: document.getElementById('editColorPalette'),
 };
+
+function normalizeColor(value) {
+  const raw = String(value || DEFAULT_COLOR).trim().toUpperCase();
+  return PRESET_COLORS.includes(raw) ? raw : DEFAULT_COLOR;
+}
+
+function setSelectedColor(inputEl, paletteEl, color) {
+  const next = normalizeColor(color);
+  if (inputEl) inputEl.value = next;
+  if (!paletteEl) return;
+  paletteEl.querySelectorAll('.color-swatch').forEach((btn) => {
+    btn.classList.toggle('selected', btn.dataset.color.toUpperCase() === next);
+  });
+}
+
+function buildColorPalette(paletteEl, inputEl) {
+  if (!paletteEl || !inputEl) return;
+  paletteEl.innerHTML = '';
+  for (const color of PRESET_COLORS) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'color-swatch';
+    btn.dataset.color = color;
+    btn.title = color;
+    btn.style.backgroundColor = color;
+    btn.addEventListener('click', () => {
+      setSelectedColor(inputEl, paletteEl, color);
+    });
+    paletteEl.appendChild(btn);
+  }
+  setSelectedColor(inputEl, paletteEl, inputEl.value || DEFAULT_COLOR);
+}
 
 /** @type {{ updateAvailable?: boolean, latest?: string, downloadUrl?: string, releaseUrl?: string } | null} */
 let updateInfo = null;
@@ -131,7 +177,7 @@ function render() {
   for (const todo of items) {
     const li = document.createElement('li');
     li.className = `todo-item${todo.done ? ' done' : ''}${todo.important ? ' important' : ''}`;
-    li.style.setProperty('--item-accent', todo.color || '#F0C94A');
+    li.style.setProperty('--item-accent', normalizeColor(todo.color));
 
     const check = document.createElement('button');
     check.type = 'button';
@@ -200,14 +246,14 @@ async function addTodo(event) {
     title,
     done: false,
     important: els.important.checked,
-    color: els.color.value || '#F0C94A',
+    color: normalizeColor(els.color.value),
     remindAt,
     notified: false,
     createdAt: Date.now(),
   });
 
   els.form.reset();
-  els.color.value = '#F0C94A';
+  setSelectedColor(els.color, els.todoColorPalette, DEFAULT_COLOR);
   await persist();
   render();
   if (els.addDialog?.open) {
@@ -233,7 +279,7 @@ function openEdit(todo) {
   els.editId.value = todo.id;
   els.editTitle.value = todo.title;
   els.editImportant.checked = Boolean(todo.important);
-  els.editColor.value = todo.color || '#F0C94A';
+  setSelectedColor(els.editColor, els.editColorPalette, todo.color || DEFAULT_COLOR);
   els.editRemindAt.value = toLocalInputValue(todo.remindAt);
   els.editDialog.showModal();
 }
@@ -254,7 +300,7 @@ async function saveEdit(event) {
 
   todo.title = els.editTitle.value.trim();
   todo.important = els.editImportant.checked;
-  todo.color = els.editColor.value || '#F0C94A';
+  todo.color = normalizeColor(els.editColor.value);
   todo.remindAt = nextRemind;
 
   await persist();
@@ -473,6 +519,8 @@ async function initUpdateCheck() {
 
 async function init() {
   bindFilters();
+  buildColorPalette(els.todoColorPalette, els.color);
+  buildColorPalette(els.editColorPalette, els.editColor);
   await loadTodos();
   await initBackgrounds();
   await initLogo();
@@ -486,7 +534,7 @@ async function init() {
 
   els.addOpenBtn?.addEventListener('click', () => {
     els.form.reset();
-    els.color.value = '#F0C94A';
+    setSelectedColor(els.color, els.todoColorPalette, DEFAULT_COLOR);
     els.addDialog.showModal();
     setTimeout(() => els.title.focus(), 0);
   });

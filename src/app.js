@@ -18,8 +18,6 @@ import {
 } from './todo-schedule.js';
 
 const api = window.usagiTodo;
-let dragTodoId = null;
-
 const DEFAULT_BG = usagiBgUrl;
 const BG_KEY = 'usagi-todo-bg-name';
 const FILTER_KEY = 'usagi-todo-filter';
@@ -351,15 +349,81 @@ function placeTodoByCategory(todo) {
   todos = others;
 }
 
-async function reorderByDrop(dragId, targetId) {
+function clearDropMarkers() {
+  els.list.querySelectorAll('.drop-before, .drop-after, .drop-blocked').forEach((el) => {
+    el.classList.remove('drop-before', 'drop-after', 'drop-blocked');
+  });
+}
+
+/** Pointer-based drag: Electron's HTML5 DnD is unreliable with buttons inside rows. */
+function startPointerDrag(event, li, todoId) {
+  if (event.button !== 0) return;
+  if (event.target.closest('button, a, input, select, textarea')) return;
+
+  event.preventDefault();
+  const startY = event.clientY;
+  const rank = li.dataset.rank;
+  let dragging = false;
+  let target = null;
+
+  const resolveTarget = (x, y) => {
+    clearDropMarkers();
+    target = null;
+    const under = document.elementFromPoint(x, y);
+    const overLi = under && under.closest('.todo-item');
+    if (!overLi || overLi === li) return;
+    if (overLi.dataset.rank !== rank) {
+      overLi.classList.add('drop-blocked');
+      return;
+    }
+    const box = overLi.getBoundingClientRect();
+    const after = y > box.top + box.height / 2;
+    overLi.classList.add(after ? 'drop-after' : 'drop-before');
+    target = { id: overLi.dataset.id, after };
+  };
+
+  const onMove = (moveEvent) => {
+    if (!dragging) {
+      if (Math.abs(moveEvent.clientY - startY) < 5) return;
+      dragging = true;
+      li.classList.add('dragging');
+      document.body.classList.add('is-dragging');
+    }
+    moveEvent.preventDefault();
+    resolveTarget(moveEvent.clientX, moveEvent.clientY);
+  };
+
+  const onUp = async (upEvent) => {
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    if (upEvent.type === 'pointerup' && Math.abs(upEvent.clientY - startY) >= 5) {
+      dragging = true;
+      resolveTarget(upEvent.clientX, upEvent.clientY);
+    }
+    li.classList.remove('dragging');
+    document.body.classList.remove('is-dragging');
+    clearDropMarkers();
+    if (dragging && target) {
+      await reorderByDrop(todoId, target.id, target.after);
+    }
+  };
+
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+}
+
+async function reorderByDrop(dragId, targetId, after = false) {
   if (!dragId || !targetId || dragId === targetId) return;
 
   const visible = filteredTodos().sort(compareTodos);
   const from = visible.findIndex((t) => t.id === dragId);
-  const to = visible.findIndex((t) => t.id === targetId);
-  if (from < 0 || to < 0 || from === to) return;
-
+  if (from < 0) return;
   const [moved] = visible.splice(from, 1);
+  let to = visible.findIndex((t) => t.id === targetId);
+  if (to < 0) return;
+  if (after) to += 1;
   visible.splice(to, 0, moved);
 
   if (filter === 'all') {
@@ -432,58 +496,14 @@ function render() {
     const li = document.createElement('li');
     li.className = `todo-item${todo.done ? ' done' : ''}${todo.important ? ' important' : ''}`;
     li.dataset.id = todo.id;
-    li.draggable = true;
+    li.dataset.rank = String(sortRank(todo));
     li.style.setProperty('--item-accent', normalizeColor(todo.color));
-
-    const beginDrag = (event) => {
-      if (event.target.closest('button, a, input, select, textarea')) {
-        event.preventDefault();
-        return;
-      }
-      dragTodoId = todo.id;
-      li.classList.add('dragging');
-      event.dataTransfer.effectAllowed = 'move';
-      event.dataTransfer.setData('text/plain', todo.id);
-      try {
-        event.dataTransfer.setDragImage(li, 24, 16);
-      } catch {
-        // ignore unsupported setDragImage
-      }
-    };
-    const endDrag = () => {
-      dragTodoId = null;
-      li.classList.remove('dragging');
-      els.list.querySelectorAll('.todo-item.drag-over').forEach((el) => {
-        el.classList.remove('drag-over');
-      });
-    };
-
-    li.addEventListener('dragstart', beginDrag);
-    li.addEventListener('dragend', endDrag);
-    li.addEventListener('dragover', (event) => {
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'move';
-      li.classList.add('drag-over');
-    });
-    li.addEventListener('dragleave', (event) => {
-      if (event.currentTarget.contains(event.relatedTarget)) return;
-      li.classList.remove('drag-over');
-    });
-    li.addEventListener('drop', async (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      li.classList.remove('drag-over');
-      const fromId = dragTodoId || event.dataTransfer.getData('text/plain');
-      await reorderByDrop(fromId, todo.id);
-    });
+    li.addEventListener('pointerdown', (event) => startPointerDrag(event, li, todo.id));
 
     const handle = document.createElement('div');
     handle.className = 'drag-handle';
     handle.title = '드래그해서 순서 변경';
     handle.setAttribute('aria-label', '순서 변경');
-    handle.draggable = true;
-    handle.addEventListener('dragstart', beginDrag);
-    handle.addEventListener('dragend', endDrag);
 
     const check = document.createElement('button');
     check.type = 'button';
@@ -651,6 +671,10 @@ async function saveEdit(event) {
     todo.notified = false;
   }
 
+  const prevRank = sortRank(todo);
+  const prevStart = todo.startDate;
+  const prevRemind = todo.remindAt;
+
   todo.title = els.editTitle.value.trim();
   todo.important = els.editImportant.checked;
   todo.color = normalizeColor(els.editColor.value);
@@ -658,6 +682,10 @@ async function saveEdit(event) {
   todo.endDate = period.endDate;
   todo.remindAt = nextRemind;
   todo.repeat = repeat;
+
+  if (sortRank(todo) !== prevRank || todo.startDate !== prevStart || todo.remindAt !== prevRemind) {
+    placeTodoByCategory(todo);
+  }
 
   await persist();
   els.editDialog.close();
@@ -927,6 +955,7 @@ async function initUpdateCheck() {
 }
 
 async function init() {
+  els.list.addEventListener('dragstart', (event) => event.preventDefault());
   bindFilters();
   buildColorPalette(els.todoColorPalette, els.color);
   buildColorPalette(els.editColorPalette, els.editColor);

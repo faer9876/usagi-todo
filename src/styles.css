@@ -367,12 +367,31 @@ input {
   user-select: none;
 }
 
-.todo-item.dragging {
-  opacity: 0.55;
+.todo-item {
+  cursor: grab;
+  touch-action: none;
 }
 
-.todo-item.drag-over {
-  box-shadow: inset 0 2px 0 var(--accent-deep);
+.todo-item.dragging {
+  opacity: 0.5;
+  cursor: grabbing;
+}
+
+body.is-dragging,
+body.is-dragging * {
+  cursor: grabbing !important;
+}
+
+.todo-item.drop-before {
+  box-shadow: inset 0 3px 0 var(--accent-deep);
+}
+
+.todo-item.drop-after {
+  box-shadow: inset 0 -3px 0 var(--accent-deep);
+}
+
+.todo-item.drop-blocked {
+  outline: 1px dashed rgba(220, 80, 80, 0.6);
 }
 
 .drag-handle {

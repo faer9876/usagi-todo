@@ -121,17 +121,11 @@ export function compareTodos(a, b, day = new Date()) {
   const rb = sortRank(b, day);
   if (ra !== rb) return ra - rb;
 
-  if (ra === 4) {
-    const ka = upcomingKey(a);
-    const kb = upcomingKey(b);
-    if (ka !== kb) return ka - kb;
-  }
-
   const oa = Number.isFinite(a?.order) ? a.order : Number.MAX_SAFE_INTEGER;
   const ob = Number.isFinite(b?.order) ? b.order : Number.MAX_SAFE_INTEGER;
   if (oa !== ob) return oa - ob;
 
-  return (a?.createdAt || 0) - (b?.createdAt || 0);
+  return compareByCategory(a, b, day);
 }
 
 export function reindexByCategory(list, day = new Date()) {

@@ -1,4 +1,11 @@
 import usagiBgUrl from './assets/usagi-bg.svg';
+import {
+  WEEKDAY_LABELS,
+  normalizeRepeat,
+  ensureFutureRemindAt,
+  formatRepeatLabel,
+  isRepeatEnabled,
+} from './recurrence.js';
 
 const api = window.usagiTodo;
 
@@ -60,6 +67,14 @@ const els = {
   addCancel: document.getElementById('addCancel'),
   todoColorPalette: document.getElementById('todoColorPalette'),
   editColorPalette: document.getElementById('editColorPalette'),
+  todoRepeat: document.getElementById('todoRepeat'),
+  todoRepeatWeekdays: document.getElementById('todoRepeatWeekdays'),
+  todoRepeatMonthDays: document.getElementById('todoRepeatMonthDays'),
+  todoMonthDays: document.getElementById('todoMonthDays'),
+  editRepeat: document.getElementById('editRepeat'),
+  editRepeatWeekdays: document.getElementById('editRepeatWeekdays'),
+  editRepeatMonthDays: document.getElementById('editRepeatMonthDays'),
+  editMonthDays: document.getElementById('editMonthDays'),
 };
 
 function normalizeColor(value) {
@@ -129,6 +144,140 @@ function formatRemind(iso) {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+function parseMonthDaysInput(value) {
+  return String(value || '')
+    .split(/[,\s]+/)
+    .map((part) => Number(part))
+    .filter((n) => Number.isInteger(n) && n >= 1 && n <= 31);
+}
+
+function selectedWeekdays(container) {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll('input[type="checkbox"]:checked')).map((el) =>
+    Number(el.value)
+  );
+}
+
+function setSelectedWeekdays(container, weekdays) {
+  if (!container) return;
+  const set = new Set((weekdays || []).map(Number));
+  container.querySelectorAll('input[type="checkbox"]').forEach((el) => {
+    el.checked = set.has(Number(el.value));
+  });
+}
+
+function buildWeekdayChips(container) {
+  if (!container) return;
+  const row = container.querySelector('[data-role="weekdays"]');
+  if (!row || row.childNodes.length) return;
+  // Mon-first order for Korean UX, values stay JS getDay()
+  const order = [1, 2, 3, 4, 5, 6, 0];
+  for (const day of order) {
+    const label = document.createElement('label');
+    label.className = 'weekday-chip';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.value = String(day);
+    const text = document.createElement('span');
+    text.textContent = WEEKDAY_LABELS[day];
+    label.append(input, text);
+    row.appendChild(label);
+  }
+}
+
+function syncRepeatExtra(prefix) {
+  const typeEl = els[`${prefix}Repeat`];
+  const weekEl = els[`${prefix}RepeatWeekdays`];
+  const monthEl = els[`${prefix}RepeatMonthDays`];
+  if (!typeEl) return;
+  const type = typeEl.value;
+  if (weekEl) weekEl.hidden = type !== 'weekday';
+  if (monthEl) monthEl.hidden = type !== 'monthday';
+}
+
+function readRepeatFromForm(prefix, remindIso) {
+  const type = els[`${prefix}Repeat`]?.value || 'none';
+  if (type === 'none') {
+    return normalizeRepeat({ type: 'none' });
+  }
+
+  const remindDate = remindIso ? new Date(remindIso) : null;
+  const validRemind = remindDate && !Number.isNaN(remindDate.getTime());
+
+  if (type === 'daily') {
+    return normalizeRepeat({ type: 'daily' });
+  }
+
+  if (type === 'weekly') {
+    const weekday = validRemind ? remindDate.getDay() : 1;
+    return normalizeRepeat({ type: 'weekly', weekdays: [weekday] });
+  }
+
+  if (type === 'monthly') {
+    const day = validRemind ? remindDate.getDate() : 1;
+    return normalizeRepeat({ type: 'monthly', monthDays: [day] });
+  }
+
+  if (type === 'weekday') {
+    return normalizeRepeat({
+      type: 'weekday',
+      weekdays: selectedWeekdays(els[`${prefix}RepeatWeekdays`]),
+    });
+  }
+
+  return normalizeRepeat({
+    type: 'monthday',
+    monthDays: parseMonthDaysInput(els[`${prefix}MonthDays`]?.value),
+  });
+}
+
+function applyRepeatToForm(prefix, repeat, remindIso) {
+  const rule = normalizeRepeat(repeat);
+  if (els[`${prefix}Repeat`]) {
+    els[`${prefix}Repeat`].value = rule.type;
+  }
+
+  if (rule.type === 'weekday') {
+    setSelectedWeekdays(els[`${prefix}RepeatWeekdays`], rule.weekdays);
+  } else if (remindIso) {
+    const d = new Date(remindIso);
+    if (!Number.isNaN(d.getTime())) {
+      setSelectedWeekdays(els[`${prefix}RepeatWeekdays`], [d.getDay()]);
+    } else {
+      setSelectedWeekdays(els[`${prefix}RepeatWeekdays`], []);
+    }
+  } else {
+    setSelectedWeekdays(els[`${prefix}RepeatWeekdays`], []);
+  }
+
+  if (rule.type === 'monthday') {
+    if (els[`${prefix}MonthDays`]) {
+      els[`${prefix}MonthDays`].value = rule.monthDays.join(',');
+    }
+  } else if (rule.type === 'monthly' && rule.monthDays[0]) {
+    if (els[`${prefix}MonthDays`]) {
+      els[`${prefix}MonthDays`].value = String(rule.monthDays[0]);
+    }
+  } else if (els[`${prefix}MonthDays`]) {
+    els[`${prefix}MonthDays`].value = '';
+  }
+
+  syncRepeatExtra(prefix);
+}
+
+function validateRepeat(repeat, remindAt) {
+  const rule = normalizeRepeat(repeat);
+  if (rule.type === 'none') return null;
+  if (!remindAt) return '반복 일정은 알림 시각이 필요해요.';
+  if (rule.type === 'weekday' && !rule.weekdays.length) {
+    return '반복할 요일을 선택해 주세요.';
+  }
+  if (rule.type === 'monthday' && !rule.monthDays.length) {
+    return '반복할 날짜를 입력해 주세요. (예: 1,15)';
+  }
+  return null;
 }
 
 async function persist() {
@@ -203,7 +352,15 @@ function render() {
     if (todo.remindAt) {
       const badge = document.createElement('span');
       badge.className = 'badge';
-      badge.textContent = `알림 ${formatRemind(todo.remindAt)}${todo.notified ? ' · 알림됨' : ''}`;
+      const repeat = normalizeRepeat(todo.repeat);
+      const notifiedNote = !isRepeatEnabled(repeat) && todo.notified ? ' · 알림됨' : '';
+      badge.textContent = `알림 ${formatRemind(todo.remindAt)}${notifiedNote}`;
+      meta.appendChild(badge);
+    }
+    if (isRepeatEnabled(todo.repeat)) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = formatRepeatLabel(todo.repeat);
       meta.appendChild(badge);
     }
     if (meta.childNodes.length) {
@@ -240,7 +397,15 @@ async function addTodo(event) {
   const title = els.title.value.trim();
   if (!title) return;
 
-  const remindAt = fromLocalInputValue(els.remindAt.value);
+  let remindAt = fromLocalInputValue(els.remindAt.value);
+  const repeat = readRepeatFromForm('todo', remindAt);
+  const repeatError = validateRepeat(repeat, remindAt);
+  if (repeatError) {
+    alert(repeatError);
+    return;
+  }
+  remindAt = ensureFutureRemindAt(remindAt, repeat);
+
   todos.push({
     id: uid(),
     title,
@@ -248,12 +413,14 @@ async function addTodo(event) {
     important: els.important.checked,
     color: normalizeColor(els.color.value),
     remindAt,
+    repeat,
     notified: false,
     createdAt: Date.now(),
   });
 
   els.form.reset();
   setSelectedColor(els.color, els.todoColorPalette, DEFAULT_COLOR);
+  applyRepeatToForm('todo', { type: 'none' }, null);
   await persist();
   render();
   if (els.addDialog?.open) {
@@ -281,6 +448,7 @@ function openEdit(todo) {
   els.editImportant.checked = Boolean(todo.important);
   setSelectedColor(els.editColor, els.editColorPalette, todo.color || DEFAULT_COLOR);
   els.editRemindAt.value = toLocalInputValue(todo.remindAt);
+  applyRepeatToForm('edit', todo.repeat, todo.remindAt);
   els.editDialog.showModal();
 }
 
@@ -293,8 +461,16 @@ async function saveEdit(event) {
     return;
   }
 
-  const nextRemind = fromLocalInputValue(els.editRemindAt.value);
-  if (nextRemind !== todo.remindAt) {
+  let nextRemind = fromLocalInputValue(els.editRemindAt.value);
+  const repeat = readRepeatFromForm('edit', nextRemind);
+  const repeatError = validateRepeat(repeat, nextRemind);
+  if (repeatError) {
+    alert(repeatError);
+    return;
+  }
+  nextRemind = ensureFutureRemindAt(nextRemind, repeat);
+
+  if (nextRemind !== todo.remindAt || JSON.stringify(normalizeRepeat(todo.repeat)) !== JSON.stringify(repeat)) {
     todo.notified = false;
   }
 
@@ -302,6 +478,7 @@ async function saveEdit(event) {
   todo.important = els.editImportant.checked;
   todo.color = normalizeColor(els.editColor.value);
   todo.remindAt = nextRemind;
+  todo.repeat = repeat;
 
   await persist();
   els.editDialog.close();
@@ -521,7 +698,18 @@ async function init() {
   bindFilters();
   buildColorPalette(els.todoColorPalette, els.color);
   buildColorPalette(els.editColorPalette, els.editColor);
+  buildWeekdayChips(els.todoRepeatWeekdays);
+  buildWeekdayChips(els.editRepeatWeekdays);
+  els.todoRepeat?.addEventListener('change', () => syncRepeatExtra('todo'));
+  els.editRepeat?.addEventListener('change', () => syncRepeatExtra('edit'));
+  applyRepeatToForm('todo', { type: 'none' }, null);
+  applyRepeatToForm('edit', { type: 'none' }, null);
+
   await loadTodos();
+  todos = (todos || []).map((todo) => ({
+    ...todo,
+    repeat: normalizeRepeat(todo.repeat),
+  }));
   await initBackgrounds();
   await initLogo();
   render();
@@ -535,6 +723,7 @@ async function init() {
   els.addOpenBtn?.addEventListener('click', () => {
     els.form.reset();
     setSelectedColor(els.color, els.todoColorPalette, DEFAULT_COLOR);
+    applyRepeatToForm('todo', { type: 'none' }, null);
     els.addDialog.showModal();
     setTimeout(() => els.title.focus(), 0);
   });
@@ -589,7 +778,10 @@ async function init() {
 
   if (api?.onTodosChanged) {
     api.onTodosChanged((next) => {
-      todos = next || [];
+      todos = (next || []).map((todo) => ({
+        ...todo,
+        repeat: normalizeRepeat(todo.repeat),
+      }));
       render();
     });
   }

@@ -98,6 +98,28 @@
           <input type="datetime-local" id="todoRemindAt" class="input input-datetime" />
         </label>
 
+        <label class="field">
+          <span class="field-label">반복</span>
+          <select id="todoRepeat" class="input">
+            <option value="none">없음</option>
+            <option value="daily">매일</option>
+            <option value="weekly">매주</option>
+            <option value="monthly">매월</option>
+            <option value="weekday">특정 요일</option>
+            <option value="monthday">특정 일</option>
+          </select>
+        </label>
+        <div class="repeat-extra" id="todoRepeatWeekdays" hidden>
+          <span class="field-label">요일</span>
+          <div class="weekday-row" data-role="weekdays"></div>
+        </div>
+        <div class="repeat-extra" id="todoRepeatMonthDays" hidden>
+          <label class="field">
+            <span class="field-label">날짜 (쉼표로 여러 날, 예: 1,15)</span>
+            <input type="text" id="todoMonthDays" class="input" placeholder="1,15" inputmode="numeric" />
+          </label>
+        </div>
+
         <div class="dialog-actions">
           <button type="button" class="ghost-btn" id="addCancel">취소</button>
           <button type="submit" class="primary-btn">추가</button>
@@ -131,6 +153,28 @@
           <span class="field-label">알림 시각</span>
           <input type="datetime-local" id="editRemindAt" class="input input-datetime" />
         </label>
+
+        <label class="field">
+          <span class="field-label">반복</span>
+          <select id="editRepeat" class="input">
+            <option value="none">없음</option>
+            <option value="daily">매일</option>
+            <option value="weekly">매주</option>
+            <option value="monthly">매월</option>
+            <option value="weekday">특정 요일</option>
+            <option value="monthday">특정 일</option>
+          </select>
+        </label>
+        <div class="repeat-extra" id="editRepeatWeekdays" hidden>
+          <span class="field-label">요일</span>
+          <div class="weekday-row" data-role="weekdays"></div>
+        </div>
+        <div class="repeat-extra" id="editRepeatMonthDays" hidden>
+          <label class="field">
+            <span class="field-label">날짜 (쉼표로 여러 날, 예: 1,15)</span>
+            <input type="text" id="editMonthDays" class="input" placeholder="1,15" inputmode="numeric" />
+          </label>
+        </div>
 
         <div class="dialog-actions">
           <button type="button" class="ghost-btn" id="editCancel">취소</button>

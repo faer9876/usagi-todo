@@ -332,7 +332,7 @@ input {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 3px;
+  gap: 5px;
 }
 
 .todo-item {
@@ -340,7 +340,7 @@ input {
   grid-template-columns: auto 1fr auto;
   gap: 6px;
   align-items: center;
-  padding: 4px 8px 4px 10px;
+  padding: 7px 8px 7px 10px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--line);
@@ -545,9 +545,49 @@ input {
   border: none;
   border-radius: 20px;
   padding: 0;
-  width: min(92vw, 380px);
+  width: min(92vw, 400px);
   background: white;
   box-shadow: var(--shadow);
+}
+
+.repeat-extra {
+  display: grid;
+  gap: 8px;
+}
+
+.weekday-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.weekday-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--cream-soft);
+  color: var(--ink);
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  user-select: none;
+}
+
+.weekday-chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.weekday-chip:has(input:checked) {
+  background: var(--accent);
+  border-color: var(--accent-deep);
+  color: #3a2f28;
 }
 
 .dialog::backdrop {

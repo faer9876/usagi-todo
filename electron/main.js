@@ -3,6 +3,11 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
+const {
+  normalizeRepeat,
+  nextRemindAt,
+  isRepeatEnabled,
+} = require('./recurrence');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 const UPDATE_REPO = 'faer9876/usagi-todo';
@@ -322,17 +327,47 @@ function checkReminders() {
   let changed = false;
 
   for (const todo of store.todos) {
-    if (!todo.remindAt || todo.done || todo.notified) {
+    if (!todo.remindAt || todo.done) {
       continue;
     }
+
+    todo.repeat = normalizeRepeat(todo.repeat);
+    const repeating = isRepeatEnabled(todo.repeat);
+
+    if (!repeating && todo.notified) {
+      continue;
+    }
+
     const at = Date.parse(todo.remindAt);
     if (Number.isNaN(at)) {
       continue;
     }
-    if (at <= now) {
-      showReminder(todo);
+    if (at > now) {
+      continue;
+    }
+
+    showReminder(todo);
+    changed = true;
+
+    if (repeating) {
+      let cursor = todo.remindAt;
+      let guard = 0;
+      let next = null;
+      while (guard < 400) {
+        next = nextRemindAt(cursor, todo.repeat, Date.parse(cursor));
+        guard += 1;
+        if (!next) break;
+        if (Date.parse(next) > now) break;
+        cursor = next;
+      }
+      if (next && Date.parse(next) > now) {
+        todo.remindAt = next;
+        todo.notified = false;
+      } else {
+        todo.notified = true;
+      }
+    } else {
       todo.notified = true;
-      changed = true;
     }
   }
 

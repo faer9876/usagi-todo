@@ -607,35 +607,44 @@ async function downloadFile(url, destination, onProgress) {
 function launchReplaceAndRestart(exePath, newPath) {
   const pid = process.pid;
   const dir = path.dirname(exePath);
-  const scriptPath = path.join(dir, `usagi-update-${pid}.cmd`);
+  const tempDir = os.tmpdir();
+  const stamp = `${Date.now()}-${pid}`;
+  const scriptPath = path.join(tempDir, `usagi-update-${stamp}.cmd`);
+  const vbsPath = path.join(tempDir, `usagi-update-${stamp}.vbs`);
   const logPath = path.join(dir, 'usagi-update.log');
-  const exeQ = `"${String(exePath).replace(/"/g, '')}"`;
-  const newQ = `"${String(newPath).replace(/"/g, '')}"`;
-  const logQ = `"${String(logPath).replace(/"/g, '')}"`;
+  const oldPath = `${exePath}.old`;
 
-  // cmd is more reliable than PowerShell for portable exe replace on Windows.
+  const exeSafe = String(exePath).replace(/"/g, '');
+  const newSafe = String(newPath).replace(/"/g, '');
+  const oldSafe = String(oldPath).replace(/"/g, '');
+  const logSafe = String(logPath).replace(/"/g, '');
+
+  // ping-delay instead of timeout: timeout fails when stdin is redirected (stdio:ignore).
+  // Launch via wscript so the updater is not killed with Electron's Windows job object.
   const script = [
     '@echo off',
     'chcp 65001 >nul',
     'setlocal EnableExtensions',
-    `set "EXE=${String(exePath).replace(/"/g, '')}"`,
-    `set "NEW=${String(newPath).replace(/"/g, '')}"`,
-    `set "LOG=${String(logPath).replace(/"/g, '')}"`,
+    `set "EXE=${exeSafe}"`,
+    `set "NEW=${newSafe}"`,
+    `set "OLD=${oldSafe}"`,
+    `set "LOG=${logSafe}"`,
     `echo update start %DATE% %TIME% > "%LOG%"`,
     `echo exe=%EXE%>> "%LOG%"`,
     `echo new=%NEW%>> "%LOG%"`,
     `echo pid=${pid}>> "%LOG%"`,
     ':waitpid',
-    `tasklist /FI "PID eq ${pid}" 2>NUL | find "${pid}" >NUL`,
+    `tasklist /FI "PID eq ${pid}" 2>NUL | findstr /C:"${pid}" >NUL`,
     'if not errorlevel 1 (',
-    '  timeout /t 1 /nobreak >NUL',
+    '  ping -n 2 127.0.0.1 >NUL',
     '  goto waitpid',
     ')',
     'echo process exited>> "%LOG%"',
-    'timeout /t 2 /nobreak >NUL',
-    'taskkill /IM UsagiTodo.exe /F >NUL 2>&1',
+    'ping -n 3 127.0.0.1 >NUL',
+    'taskkill /F /IM UsagiTodo.exe >NUL 2>&1',
+    'taskkill /F /IM UsagiTodo-Portable.exe >NUL 2>&1',
     'taskkill /F /IM electron.exe >NUL 2>&1',
-    'timeout /t 1 /nobreak >NUL',
+    'ping -n 2 127.0.0.1 >NUL',
     'if not exist "%NEW%" (',
     '  echo missing new file>> "%LOG%"',
     '  exit /b 1',
@@ -644,10 +653,16 @@ function launchReplaceAndRestart(exePath, newPath) {
     ':replace',
     'set /a TRIES+=1',
     'echo replace try %TRIES%>> "%LOG%"',
-    'del /f /q "%EXE%" >NUL 2>&1',
+    'del /f /q "%OLD%" >NUL 2>&1',
     'if exist "%EXE%" (',
-    '  if %TRIES% LSS 30 (',
-    '    timeout /t 1 /nobreak >NUL',
+    '  move /y "%EXE%" "%OLD%" >NUL 2>&1',
+    ')',
+    'if exist "%EXE%" (',
+    '  del /f /q "%EXE%" >NUL 2>&1',
+    ')',
+    'if exist "%EXE%" (',
+    '  if %TRIES% LSS 40 (',
+    '    ping -n 2 127.0.0.1 >NUL',
     '    goto replace',
     '  ) else (',
     '    echo delete failed>> "%LOG%"',
@@ -660,21 +675,32 @@ function launchReplaceAndRestart(exePath, newPath) {
     ')',
     'if not exist "%EXE%" (',
     '  echo replace failed>> "%LOG%"',
+    '  if exist "%OLD%" move /y "%OLD%" "%EXE%" >NUL 2>&1',
     '  exit /b 3',
     ')',
     'del /f /q "%NEW%" >NUL 2>&1',
+    'del /f /q "%OLD%" >NUL 2>&1',
     'echo launch>> "%LOG%"',
     'start "" "%EXE%"',
-    'timeout /t 1 /nobreak >NUL',
-    'del /f /q "%~f0" >NUL 2>&1',
+    'ping -n 2 127.0.0.1 >NUL',
+    `del /f /q "${scriptPath.replace(/"/g, '')}" >NUL 2>&1`,
+    `del /f /q "${vbsPath.replace(/"/g, '')}" >NUL 2>&1`,
     'exit /b 0',
     '',
   ].join('\r\n');
 
   fs.writeFileSync(scriptPath, `\uFEFF${script}`, 'utf8');
 
-  const child = spawn('cmd.exe', ['/c', scriptPath], {
-    cwd: dir,
+  const scriptForVbs = scriptPath.replace(/"/g, '""');
+  const vbs = [
+    'Set sh = CreateObject("WScript.Shell")',
+    `sh.Run "cmd.exe /c ""${scriptForVbs}""", 0, False`,
+    '',
+  ].join('\r\n');
+  fs.writeFileSync(vbsPath, vbs, 'utf8');
+
+  const child = spawn('wscript.exe', [vbsPath], {
+    cwd: tempDir,
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
@@ -682,11 +708,10 @@ function launchReplaceAndRestart(exePath, newPath) {
   });
   child.unref();
 
-  // Keep references unused but validate spawn started.
   if (!child.pid) {
     throw new Error('업데이트 재시작 스크립트를 실행하지 못했습니다.');
   }
-  return { scriptPath, logPath, updaterPid: child.pid, exeQ, newQ, logQ };
+  return { scriptPath, vbsPath, logPath, updaterPid: child.pid };
 }
 
 ipcMain.handle('app:installUpdate', async () => {
@@ -737,9 +762,9 @@ ipcMain.handle('app:installUpdate', async () => {
   sendUpdateProgress({ stage: 'restarting', percent: 100, latest: info.latest });
   launchReplaceAndRestart(exePath, newPath);
 
-  // Give the updater process time to start, then force-exit so the file unlocks.
+  // Give wscript/cmd time to detach from Electron's job, then exit so the exe unlocks.
   setTimeout(() => {
     app.exit(0);
-  }, 900);
+  }, 1500);
   return { ok: true, latest: info.latest, exePath, newPath };
 });

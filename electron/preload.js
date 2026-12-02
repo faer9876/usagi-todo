@@ -13,10 +13,16 @@ contextBridge.exposeInMainWorld('usagiTodo', {
   setAutoLaunch: (enabled) => ipcRenderer.invoke('app:setAutoLaunch', enabled),
   checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
   openUpdate: (url) => ipcRenderer.invoke('app:openUpdate', url),
+  installUpdate: () => ipcRenderer.invoke('app:installUpdate'),
   testNotify: (title) => ipcRenderer.invoke('notify:test', title),
   onTodosChanged: (callback) => {
     const handler = (_event, todos) => callback(todos);
     ipcRenderer.on('todos:changed', handler);
     return () => ipcRenderer.removeListener('todos:changed', handler);
+  },
+  onUpdateProgress: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('update:progress', handler);
+    return () => ipcRenderer.removeListener('update:progress', handler);
   },
 });

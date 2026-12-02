@@ -487,8 +487,14 @@ input {
   animation: pulse-update 1.8s ease-in-out infinite;
 }
 
-.update-btn:hover {
+.update-btn:hover:not(:disabled) {
   transform: translateY(-1px);
+}
+
+.update-btn:disabled,
+.update-banner:disabled {
+  opacity: 0.85;
+  cursor: wait;
 }
 
 @keyframes pulse-update {

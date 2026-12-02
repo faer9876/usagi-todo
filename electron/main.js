@@ -1,6 +1,8 @@
 const { app, BrowserWindow, ipcMain, Notification, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 const UPDATE_REPO = 'faer9876/usagi-todo';
@@ -557,4 +559,116 @@ ipcMain.handle('app:openUpdate', async (_event, url) => {
       : `https://github.com/${UPDATE_REPO}/releases/latest`;
   await shell.openExternal(target);
   return true;
+});
+
+function sendUpdateProgress(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update:progress', payload);
+  }
+}
+
+async function downloadFile(url, destination, onProgress) {
+  const res = await fetch(url, {
+    redirect: 'follow',
+    headers: {
+      'User-Agent': 'UsagiTodo-Updater',
+      Accept: 'application/octet-stream',
+    },
+  });
+  if (!res.ok) {
+    throw new Error(`download HTTP ${res.status}`);
+  }
+
+  const total = Number(res.headers.get('content-length') || 0);
+  if (!res.body || typeof res.body.getReader !== 'function') {
+    const buf = Buffer.from(await res.arrayBuffer());
+    fs.writeFileSync(destination, buf);
+    if (onProgress) onProgress({ percent: 100, received: buf.length, total: buf.length });
+    return;
+  }
+
+  const reader = res.body.getReader();
+  const chunks = [];
+  let received = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(Buffer.from(value));
+    received += value.byteLength;
+    if (onProgress) {
+      const percent = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 0;
+      onProgress({ percent, received, total });
+    }
+  }
+  fs.writeFileSync(destination, Buffer.concat(chunks));
+  if (onProgress) onProgress({ percent: 100, received, total: total || received });
+}
+
+function launchReplaceAndRestart(exePath, newPath) {
+  const pid = process.pid;
+  const scriptPath = path.join(os.tmpdir(), `usagi-update-${pid}.ps1`);
+  const exeLiteral = String(exePath).replace(/'/g, "''");
+  const newLiteral = String(newPath).replace(/'/g, "''");
+  const script = `
+$ErrorActionPreference = 'Stop'
+$exe = '${exeLiteral}'
+$new = '${newLiteral}'
+$targetPid = ${pid}
+while (Get-Process -Id $targetPid -ErrorAction SilentlyContinue) {
+  Start-Sleep -Milliseconds 400
+}
+Start-Sleep -Seconds 1
+if (-not (Test-Path -LiteralPath $new)) { exit 1 }
+Copy-Item -LiteralPath $new -Destination $exe -Force
+Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
+Start-Process -FilePath $exe
+Remove-Item -LiteralPath '${String(scriptPath).replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue
+`;
+  fs.writeFileSync(scriptPath, script, 'utf8');
+  const child = spawn(
+    'powershell.exe',
+    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
+    {
+      detached: true,
+      stdio: 'ignore',
+      windowsHide: true,
+    }
+  );
+  child.unref();
+}
+
+ipcMain.handle('app:installUpdate', async () => {
+  sendUpdateProgress({ stage: 'checking', percent: 0 });
+  const info = await checkForUpdate();
+  if (!info.updateAvailable) {
+    throw new Error('이미 최신 버전이거나 업데이트를 확인할 수 없습니다.');
+  }
+  if (!info.downloadUrl || !/\.exe(\?|$)/i.test(info.downloadUrl)) {
+    // fallback download URL from tag
+    if (info.latest) {
+      info.downloadUrl = `https://github.com/${UPDATE_REPO}/releases/download/v${info.latest}/UsagiTodo-Portable.exe`;
+    } else {
+      throw new Error('다운로드 주소를 찾지 못했습니다.');
+    }
+  }
+
+  const exePath = getLaunchExePath();
+  const dir = path.dirname(exePath);
+  const newPath = path.join(dir, 'UsagiTodo-Portable.exe.new');
+
+  sendUpdateProgress({ stage: 'downloading', percent: 0, latest: info.latest });
+  await downloadFile(info.downloadUrl, newPath, (p) => {
+    sendUpdateProgress({
+      stage: 'downloading',
+      percent: p.percent,
+      latest: info.latest,
+    });
+  });
+
+  sendUpdateProgress({ stage: 'restarting', percent: 100, latest: info.latest });
+  launchReplaceAndRestart(exePath, newPath);
+  setTimeout(() => {
+    app.quit();
+  }, 400);
+  return { ok: true, latest: info.latest };
 });

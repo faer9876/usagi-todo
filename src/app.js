@@ -377,21 +377,48 @@ function showUpdateUi(info) {
     els.updateBtn.hidden = !available;
     if (available) {
       els.updateBtn.textContent = `업데이트 v${info.latest}`;
-      els.updateBtn.title = `새 버전 v${info.latest} 받기`;
+      els.updateBtn.title = `새 버전 v${info.latest} 설치 후 재시작`;
+      els.updateBtn.disabled = false;
     }
   }
   if (els.updateBanner) {
     els.updateBanner.hidden = !available;
     if (available) {
-      els.updateBanner.textContent = `새 버전 v${info.latest} — 탭해서 받기`;
+      els.updateBanner.textContent = `새 버전 v${info.latest} — 탭해서 설치·재시작`;
+      els.updateBanner.disabled = false;
     }
   }
 }
 
-async function openUpdatePage() {
-  const url = updateInfo?.downloadUrl || updateInfo?.releaseUrl;
-  if (api?.openUpdate) {
-    await api.openUpdate(url);
+function setUpdatingUi(text) {
+  if (els.updateBtn && !els.updateBtn.hidden) {
+    els.updateBtn.disabled = true;
+    els.updateBtn.textContent = text;
+  }
+  if (els.updateBanner && !els.updateBanner.hidden) {
+    els.updateBanner.disabled = true;
+    els.updateBanner.textContent = text;
+  }
+}
+
+async function runInAppUpdate() {
+  if (!api?.installUpdate) {
+    const url = updateInfo?.downloadUrl || updateInfo?.releaseUrl;
+    if (api?.openUpdate) await api.openUpdate(url);
+    return;
+  }
+
+  setUpdatingUi('업데이트 준비 중...');
+  try {
+    await api.installUpdate();
+    setUpdatingUi('재시작 중...');
+  } catch (err) {
+    const message = err && err.message ? err.message : '업데이트 실패';
+    setUpdatingUi('업데이트 실패');
+    if (els.updateBtn) els.updateBtn.disabled = false;
+    if (els.updateBanner) els.updateBanner.disabled = false;
+    alert(`업데이트에 실패했습니다.\n${message}`);
+    showUpdateUi(updateInfo || { updateAvailable: true });
   }
 }
 
@@ -480,9 +507,26 @@ async function init() {
     }
   });
 
-  els.updateBtn?.addEventListener('click', openUpdatePage);
-  els.updateBanner?.addEventListener('click', openUpdatePage);
-  els.versionLabel?.addEventListener('click', openUpdatePage);
+  if (api?.onUpdateProgress) {
+    api.onUpdateProgress((payload) => {
+      if (!payload) return;
+      if (payload.stage === 'downloading') {
+        setUpdatingUi(`다운로드 ${payload.percent || 0}%`);
+      } else if (payload.stage === 'restarting') {
+        setUpdatingUi('재시작 중...');
+      } else if (payload.stage === 'checking') {
+        setUpdatingUi('업데이트 확인 중...');
+      }
+    });
+  }
+
+  els.updateBtn?.addEventListener('click', runInAppUpdate);
+  els.updateBanner?.addEventListener('click', runInAppUpdate);
+  els.versionLabel?.addEventListener('click', async () => {
+    if (api?.openUpdate) {
+      await api.openUpdate(updateInfo?.releaseUrl);
+    }
+  });
 
   els.testNotifyBtn.addEventListener('click', async () => {
     if (api?.testNotify) {

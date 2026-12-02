@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob:; script-src 'self';"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; font-src 'self' https://cdn.jsdelivr.net https://fonts.gstatic.com data:; img-src 'self' data: blob:; script-src 'self';"
     />
     <title>Usagi Todo</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -93,6 +93,17 @@
           <div class="color-palette" id="todoColorPalette" data-target="todoColor"></div>
         </div>
 
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">기간 시작</span>
+            <input type="date" id="todoStartDate" class="input" />
+          </label>
+          <label class="field">
+            <span class="field-label">기간 종료</span>
+            <input type="date" id="todoEndDate" class="input" />
+          </label>
+        </div>
+
         <label class="field">
           <span class="field-label">알림 시각</span>
           <input type="datetime-local" id="todoRemindAt" class="input input-datetime" />
@@ -147,6 +158,17 @@
           <span class="field-label">색</span>
           <input type="hidden" id="editColor" value="#F0C94A" />
           <div class="color-palette" id="editColorPalette" data-target="editColor"></div>
+        </div>
+
+        <div class="field-row">
+          <label class="field">
+            <span class="field-label">기간 시작</span>
+            <input type="date" id="editStartDate" class="input" />
+          </label>
+          <label class="field">
+            <span class="field-label">기간 종료</span>
+            <input type="date" id="editEndDate" class="input" />
+          </label>
         </div>
 
         <label class="field">

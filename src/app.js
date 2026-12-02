@@ -6,8 +6,17 @@ import {
   formatRepeatLabel,
   isRepeatEnabled,
 } from './recurrence.js';
+import {
+  compareTodos,
+  ensureTodoOrders,
+  formatPeriodLabel,
+  normalizeDateKey,
+  purgeCompletedTodos,
+  sortRank,
+} from './todo-schedule.js';
 
 const api = window.usagiTodo;
+let dragTodoId = null;
 
 const DEFAULT_BG = usagiBgUrl;
 const BG_KEY = 'usagi-todo-bg-name';
@@ -37,6 +46,8 @@ const els = {
   important: document.getElementById('todoImportant'),
   color: document.getElementById('todoColor'),
   remindAt: document.getElementById('todoRemindAt'),
+  startDate: document.getElementById('todoStartDate'),
+  endDate: document.getElementById('todoEndDate'),
   list: document.getElementById('todoList'),
   empty: document.getElementById('emptyState'),
   stats: document.getElementById('statsLabel'),
@@ -61,6 +72,8 @@ const els = {
   editImportant: document.getElementById('editImportant'),
   editColor: document.getElementById('editColor'),
   editRemindAt: document.getElementById('editRemindAt'),
+  editStartDate: document.getElementById('editStartDate'),
+  editEndDate: document.getElementById('editEndDate'),
   editCancel: document.getElementById('editCancel'),
   testNotifyBtn: document.getElementById('testNotifyBtn'),
   versionLabel: document.getElementById('versionLabel'),
@@ -285,6 +298,60 @@ function validateRepeat(repeat, remindAt) {
   return null;
 }
 
+function readPeriodFromForm(prefix) {
+  let startDate = normalizeDateKey(els[`${prefix === 'todo' ? 'startDate' : 'editStartDate'}`]?.value);
+  let endDate = normalizeDateKey(els[`${prefix === 'todo' ? 'endDate' : 'editEndDate'}`]?.value);
+  if (startDate && endDate && startDate > endDate) {
+    const tmp = startDate;
+    startDate = endDate;
+    endDate = tmp;
+  }
+  if (startDate && !endDate) endDate = startDate;
+  if (endDate && !startDate) startDate = endDate;
+  return { startDate, endDate };
+}
+
+function nextOrderValue() {
+  let max = -1;
+  for (const todo of todos) {
+    if (Number.isFinite(todo.order)) max = Math.max(max, todo.order);
+  }
+  return max + 1;
+}
+
+async function applyCompletedPurge() {
+  const before = todos.length;
+  todos = purgeCompletedTodos(todos);
+  ensureTodoOrders(todos);
+  if (todos.length !== before) {
+    await persist();
+  }
+}
+
+async function reorderWithinRank(dragId, targetId) {
+  if (!dragId || !targetId || dragId === targetId) return;
+  const dragTodo = todos.find((t) => t.id === dragId);
+  const targetTodo = todos.find((t) => t.id === targetId);
+  if (!dragTodo || !targetTodo) return;
+  if (sortRank(dragTodo) !== sortRank(targetTodo)) return;
+
+  const rank = sortRank(dragTodo);
+  const group = todos
+    .filter((t) => sortRank(t) === rank)
+    .sort((a, b) => compareTodos(a, b));
+  const from = group.findIndex((t) => t.id === dragId);
+  const to = group.findIndex((t) => t.id === targetId);
+  if (from < 0 || to < 0 || from === to) return;
+
+  const [moved] = group.splice(from, 1);
+  group.splice(to, 0, moved);
+  group.forEach((todo, index) => {
+    todo.order = index;
+  });
+  await persist();
+  render();
+}
+
 async function persist() {
   if (api?.saveTodos) {
     await api.saveTodos(todos);
@@ -319,11 +386,7 @@ function filteredTodos() {
 }
 
 function render() {
-  const items = filteredTodos().sort((a, b) => {
-    if (a.done !== b.done) return a.done ? 1 : -1;
-    if (a.important !== b.important) return a.important ? -1 : 1;
-    return (b.createdAt || 0) - (a.createdAt || 0);
-  });
+  const items = filteredTodos().sort((a, b) => compareTodos(a, b));
 
   els.list.innerHTML = '';
   els.empty.classList.toggle('visible', items.length === 0);
@@ -331,7 +394,44 @@ function render() {
   for (const todo of items) {
     const li = document.createElement('li');
     li.className = `todo-item${todo.done ? ' done' : ''}${todo.important ? ' important' : ''}`;
+    li.dataset.id = todo.id;
+    li.draggable = true;
     li.style.setProperty('--item-accent', normalizeColor(todo.color));
+
+    li.addEventListener('dragstart', (event) => {
+      dragTodoId = todo.id;
+      li.classList.add('dragging');
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', todo.id);
+    });
+    li.addEventListener('dragend', () => {
+      dragTodoId = null;
+      li.classList.remove('dragging');
+      els.list.querySelectorAll('.todo-item.drag-over').forEach((el) => {
+        el.classList.remove('drag-over');
+      });
+    });
+    li.addEventListener('dragover', (event) => {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      li.classList.add('drag-over');
+    });
+    li.addEventListener('dragleave', () => {
+      li.classList.remove('drag-over');
+    });
+    li.addEventListener('drop', async (event) => {
+      event.preventDefault();
+      li.classList.remove('drag-over');
+      const fromId = dragTodoId || event.dataTransfer.getData('text/plain');
+      await reorderWithinRank(fromId, todo.id);
+    });
+
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'drag-handle';
+    handle.title = '드래그해서 순서 변경';
+    handle.setAttribute('aria-label', '순서 변경');
+    handle.addEventListener('click', (event) => event.preventDefault());
 
     const check = document.createElement('button');
     check.type = 'button';
@@ -352,6 +452,13 @@ function render() {
       const badge = document.createElement('span');
       badge.className = 'badge';
       badge.textContent = '중요';
+      meta.appendChild(badge);
+    }
+    const periodLabel = formatPeriodLabel(todo);
+    if (periodLabel) {
+      const badge = document.createElement('span');
+      badge.className = 'badge';
+      badge.textContent = `기간 ${periodLabel}`;
       meta.appendChild(badge);
     }
     if (todo.remindAt) {
@@ -388,7 +495,7 @@ function render() {
     delBtn.addEventListener('click', () => removeTodo(todo.id));
 
     actions.append(editBtn, delBtn);
-    li.append(check, main, actions);
+    li.append(handle, check, main, actions);
     els.list.appendChild(li);
   }
 
@@ -403,6 +510,7 @@ async function addTodo(event) {
   if (!title) return;
 
   let remindAt = fromLocalInputValue(els.remindAt.value);
+  const period = readPeriodFromForm('todo');
   const repeat = readRepeatFromForm('todo', remindAt);
   const repeatError = validateRepeat(repeat, remindAt);
   if (repeatError) {
@@ -417,15 +525,20 @@ async function addTodo(event) {
     done: false,
     important: els.important.checked,
     color: normalizeColor(els.color.value),
+    startDate: period.startDate,
+    endDate: period.endDate,
     remindAt,
     repeat,
     notified: false,
+    order: nextOrderValue(),
     createdAt: Date.now(),
   });
 
   els.form.reset();
   setSelectedColor(els.color, els.todoColorPalette, DEFAULT_COLOR);
   applyRepeatToForm('todo', { type: 'none' }, null);
+  if (els.startDate) els.startDate.value = '';
+  if (els.endDate) els.endDate.value = '';
   await persist();
   render();
   if (els.addDialog?.open) {
@@ -437,6 +550,11 @@ async function toggleDone(id) {
   const todo = todos.find((t) => t.id === id);
   if (!todo) return;
   todo.done = !todo.done;
+  if (todo.done) {
+    todo.completedAt = new Date().toISOString();
+  } else {
+    todo.completedAt = null;
+  }
   await persist();
   render();
 }
@@ -452,6 +570,8 @@ function openEdit(todo) {
   els.editTitle.value = todo.title;
   els.editImportant.checked = Boolean(todo.important);
   setSelectedColor(els.editColor, els.editColorPalette, todo.color || DEFAULT_COLOR);
+  if (els.editStartDate) els.editStartDate.value = normalizeDateKey(todo.startDate) || '';
+  if (els.editEndDate) els.editEndDate.value = normalizeDateKey(todo.endDate) || '';
   els.editRemindAt.value = toLocalInputValue(todo.remindAt);
   applyRepeatToForm('edit', todo.repeat, todo.remindAt);
   els.editDialog.showModal();
@@ -467,6 +587,7 @@ async function saveEdit(event) {
   }
 
   let nextRemind = fromLocalInputValue(els.editRemindAt.value);
+  const period = readPeriodFromForm('edit');
   const repeat = readRepeatFromForm('edit', nextRemind);
   const repeatError = validateRepeat(repeat, nextRemind);
   if (repeatError) {
@@ -482,6 +603,8 @@ async function saveEdit(event) {
   todo.title = els.editTitle.value.trim();
   todo.important = els.editImportant.checked;
   todo.color = normalizeColor(els.editColor.value);
+  todo.startDate = period.startDate;
+  todo.endDate = period.endDate;
   todo.remindAt = nextRemind;
   todo.repeat = repeat;
 
@@ -759,7 +882,11 @@ async function init() {
   todos = (todos || []).map((todo) => ({
     ...todo,
     repeat: normalizeRepeat(todo.repeat),
+    startDate: normalizeDateKey(todo.startDate),
+    endDate: normalizeDateKey(todo.endDate),
   }));
+  ensureTodoOrders(todos);
+  await applyCompletedPurge();
   await initBackgrounds();
   await initLogo();
   render();
@@ -774,6 +901,8 @@ async function init() {
     els.form.reset();
     setSelectedColor(els.color, els.todoColorPalette, DEFAULT_COLOR);
     applyRepeatToForm('todo', { type: 'none' }, null);
+    if (els.startDate) els.startDate.value = '';
+    if (els.endDate) els.endDate.value = '';
     els.addDialog.showModal();
     setTimeout(() => els.title.focus(), 0);
   });
@@ -841,7 +970,10 @@ async function init() {
       todos = (next || []).map((todo) => ({
         ...todo,
         repeat: normalizeRepeat(todo.repeat),
+        startDate: normalizeDateKey(todo.startDate),
+        endDate: normalizeDateKey(todo.endDate),
       }));
+      ensureTodoOrders(todos);
       render();
     });
   }

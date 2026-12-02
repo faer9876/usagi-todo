@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Gaegu:wght@400;700&family=Jua&display=swap');
+@import url('https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css');
 
 :root {
   --accent: #f0c94a;
@@ -11,8 +11,8 @@
   --card: rgba(255, 255, 255, 0.88);
   --shadow: 0 12px 40px rgba(224, 168, 32, 0.18);
   --radius: 18px;
-  --font: 'Gaegu', 'Jua', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
-  --font-display: 'Jua', 'Gaegu', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
+  --font-display: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif;
   /* keep old names used in a few places */
   --pink: var(--accent);
   --pink-deep: var(--accent-deep);
@@ -27,7 +27,7 @@ body {
   margin: 0;
   height: 100%;
   font-family: var(--font);
-  font-size: 17px;
+  font-size: 15px;
   color: var(--ink);
   background: var(--cream);
   overflow: hidden;
@@ -152,16 +152,16 @@ input {
 .brand h1 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .tagline {
   margin: 1px 0 0;
   color: var(--muted);
-  font-size: 0.9rem;
-  font-weight: 700;
+  font-size: 0.75rem;
+  font-weight: 500;
 }
 
 .list-panel,
@@ -194,8 +194,8 @@ input {
 
 .field-label {
   font-family: var(--font-display);
-  font-size: 0.95rem;
-  font-weight: 400;
+  font-size: 0.82rem;
+  font-weight: 600;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -456,7 +456,7 @@ input {
 .todo-title {
   margin: 0;
   font-family: var(--font-display);
-  font-weight: 400;
+  font-weight: 600;
   font-size: 0.9rem;
   word-break: break-word;
   line-height: 1.2;
@@ -469,7 +469,7 @@ input {
   gap: 4px;
   color: var(--muted);
   font-size: 0.68rem;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .badge {
@@ -508,10 +508,15 @@ input {
 }
 
 .empty-state {
-  margin: 28px 8px;
+  margin: 24px 8px;
   text-align: center;
   color: var(--muted);
   display: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.85rem;
+  font-weight: 500;
 }
 
 .empty-state.visible {
@@ -521,14 +526,14 @@ input {
 .footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 6px;
   padding: 3px 8px;
   min-height: 32px;
   max-height: 34px;
   color: var(--muted);
-  font-size: 0.85rem;
-  font-weight: 700;
+  font-size: 0.8rem;
+  font-weight: 600;
   background: rgba(255, 255, 255, 0.82);
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -536,35 +541,23 @@ input {
   overflow: hidden;
 }
 
-.footer-left,
-.footer-right {
+.settings-chip {
+  width: 100%;
+  justify-content: flex-start;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--cream-soft);
+}
+
+.settings-actions {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  flex-wrap: nowrap;
-  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.autostart-chip {
-  height: 24px;
-  padding: 0 7px;
-  font-size: 0.7rem;
-  background: transparent;
-}
-
-.footer .ghost-btn,
-.footer .update-btn {
-  padding: 2px 8px;
-  font-size: 0.7rem;
-  height: 24px;
-  line-height: 1;
-}
-
-.version-label {
-  opacity: 1;
-  color: var(--ink);
-  white-space: nowrap;
+.settings-actions .ghost-btn,
+.settings-actions .update-btn {
+  flex: 1 1 120px;
 }
 
 .update-btn {

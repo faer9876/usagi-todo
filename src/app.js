@@ -82,6 +82,9 @@ const els = {
   updateBtn: document.getElementById('updateBtn'),
   updateBanner: document.getElementById('updateBanner'),
   autoLaunchToggle: document.getElementById('autoLaunchToggle'),
+  settingsDialog: document.getElementById('settingsDialog'),
+  settingsOpenBtn: document.getElementById('settingsOpenBtn'),
+  settingsCloseBtn: document.getElementById('settingsCloseBtn'),
   addDialog: document.getElementById('addDialog'),
   addOpenBtn: document.getElementById('addOpenBtn'),
   addCancel: document.getElementById('addCancel'),
@@ -550,9 +553,7 @@ function render() {
     els.list.appendChild(li);
   }
 
-  const activeCount = todos.filter((t) => !t.done).length;
-  const importantCount = todos.filter((t) => t.important && !t.done).length;
-  els.stats.textContent = `진행 ${activeCount} · 중요 ${importantCount} · 전체 ${todos.length}`;
+  els.stats.textContent = `전체 ${todos.length}개`;
 }
 
 async function addTodo(event) {
@@ -890,32 +891,40 @@ async function initAutoLaunch() {
 }
 
 async function initUpdateCheck() {
-  if (!api?.getVersion || !api?.checkUpdate || !els.versionLabel) {
+  if (!api?.getVersion || !api?.checkUpdate) {
     return;
   }
 
   let version = '';
   try {
     version = await api.getVersion();
-    els.versionLabel.textContent = `v${version}`;
-    els.versionLabel.title = '릴리즈 페이지 열기';
-    els.versionLabel.style.cursor = 'pointer';
+    if (els.versionLabel) {
+      els.versionLabel.textContent = `현재 버전 v${version}`;
+      els.versionLabel.title = '릴리즈 페이지 열기';
+      els.versionLabel.style.cursor = 'pointer';
+    }
   } catch {
-    els.versionLabel.textContent = '';
+    if (els.versionLabel) els.versionLabel.textContent = '';
   }
 
   try {
     updateInfo = await api.checkUpdate();
     if (updateInfo?.error && !updateInfo.updateAvailable) {
-      els.versionLabel.textContent = version
-        ? `v${version} · 확인실패`
-        : '확인실패';
-      els.versionLabel.title = updateInfo.error;
+      if (els.versionLabel) {
+        els.versionLabel.textContent = version
+          ? `현재 버전 v${version} · 확인 실패`
+          : '업데이트 확인 실패';
+        els.versionLabel.title = updateInfo.error;
+      }
+    } else if (updateInfo?.updateAvailable && els.versionLabel && version) {
+      els.versionLabel.textContent = `현재 v${version} → 새 버전 v${updateInfo.latest}`;
     }
     showUpdateUi(updateInfo);
   } catch (err) {
     showUpdateUi({ updateAvailable: false });
-    els.versionLabel.title = err && err.message ? err.message : 'update check failed';
+    if (els.versionLabel) {
+      els.versionLabel.title = err && err.message ? err.message : 'update check failed';
+    }
   }
 }
 
@@ -988,6 +997,13 @@ async function init() {
     els.brandMark.style.cursor = 'pointer';
     els.brandMark.title = '프로필 이미지 변경';
   }
+
+  els.settingsOpenBtn?.addEventListener('click', () => {
+    els.settingsDialog?.showModal();
+  });
+  els.settingsCloseBtn?.addEventListener('click', () => {
+    els.settingsDialog?.close();
+  });
 
   if (api?.onUpdateProgress) {
     api.onUpdateProgress((payload) => {

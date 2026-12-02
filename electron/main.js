@@ -116,6 +116,22 @@ function findAssetFile(baseNames) {
   return null;
 }
 
+function getStableLogoFallbackPath() {
+  try {
+    const dir = getStableIconDir();
+    const candidates = ['app-icon.png', 'app-icon-raw.png', 'app-icon-raw.jpg', 'app-icon-raw.jpeg', 'app-icon-raw.webp', 'app-icon-raw.ico'];
+    for (const name of candidates) {
+      const full = path.join(dir, name);
+      if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+        return full;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 function getCustomLogoDataUrl() {
   // icon.png도 헤더 로고로 허용 (사용자들이 icon만 넣는 경우가 많음)
   const file = findAssetFile([
@@ -131,7 +147,10 @@ function getCustomLogoDataUrl() {
     'icon.webp',
     'icon.gif',
   ]);
-  return file ? fileToDataUrl(file) : null;
+  if (file) return fileToDataUrl(file);
+  // After update, beside-exe assets may lag; keep last uploaded icon.
+  const stable = getStableLogoFallbackPath();
+  return stable ? fileToDataUrl(stable) : null;
 }
 
 function getCustomIconPath() {
@@ -157,25 +176,29 @@ function getStableIconDir() {
 /** Copy user icon to a stable path so taskbar pin keeps it after relaunch. */
 function ensureStableAppIcon() {
   const source = getCustomIconPath();
-  if (!source) return null;
+  const dir = getStableIconDir();
+  const pngPath = path.join(dir, 'app-icon.png');
 
-  try {
-    const img = nativeImage.createFromPath(source);
-    if (img.isEmpty()) return source;
-
-    const dir = getStableIconDir();
-    const pngPath = path.join(dir, 'app-icon.png');
-    const sized = img.resize({ width: 256, height: 256, quality: 'best' });
-    fs.writeFileSync(pngPath, sized.toPNG());
-
-    // Keep original too (ico/png) for shell shortcut preferences.
-    const ext = path.extname(source).toLowerCase() || '.png';
-    const rawPath = path.join(dir, `app-icon-raw${ext}`);
-    fs.copyFileSync(source, rawPath);
-    return ext === '.ico' ? rawPath : pngPath;
-  } catch {
-    return source;
+  if (source) {
+    try {
+      const img = nativeImage.createFromPath(source);
+      if (!img.isEmpty()) {
+        const sized = img.resize({ width: 256, height: 256, quality: 'best' });
+        fs.writeFileSync(pngPath, sized.toPNG());
+        const ext = path.extname(source).toLowerCase() || '.png';
+        const rawPath = path.join(dir, `app-icon-raw${ext}`);
+        fs.copyFileSync(source, rawPath);
+        return ext === '.ico' ? rawPath : pngPath;
+      }
+      return source;
+    } catch {
+      return source;
+    }
   }
+
+  // Update/relaunch fallback: reuse previously saved icon.
+  if (fs.existsSync(pngPath)) return pngPath;
+  return getStableLogoFallbackPath();
 }
 
 function syncStartMenuShortcut(iconPath) {
@@ -492,6 +515,9 @@ function createWindow() {
 
   mainWindow = new BrowserWindow(winOptions);
   applyWindowsTaskbarIdentity(mainWindow);
+  mainWindow.webContents.on('did-finish-load', () => {
+    applyWindowsTaskbarIdentity(mainWindow);
+  });
 
   if (isDev) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);

@@ -272,9 +272,9 @@ function createWindow() {
   const iconPath = getCustomIconPath();
   const winOptions = {
     width: 420,
-    height: 740,
+    height: 700,
     minWidth: 360,
-    minHeight: 520,
+    minHeight: 500,
     title: 'Usagi Todo',
     backgroundColor: '#FFFBEB',
     autoHideMenuBar: true,
@@ -606,35 +606,87 @@ async function downloadFile(url, destination, onProgress) {
 
 function launchReplaceAndRestart(exePath, newPath) {
   const pid = process.pid;
-  const scriptPath = path.join(os.tmpdir(), `usagi-update-${pid}.ps1`);
-  const exeLiteral = String(exePath).replace(/'/g, "''");
-  const newLiteral = String(newPath).replace(/'/g, "''");
-  const script = `
-$ErrorActionPreference = 'Stop'
-$exe = '${exeLiteral}'
-$new = '${newLiteral}'
-$targetPid = ${pid}
-while (Get-Process -Id $targetPid -ErrorAction SilentlyContinue) {
-  Start-Sleep -Milliseconds 400
-}
-Start-Sleep -Seconds 1
-if (-not (Test-Path -LiteralPath $new)) { exit 1 }
-Copy-Item -LiteralPath $new -Destination $exe -Force
-Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue
-Start-Process -FilePath $exe
-Remove-Item -LiteralPath '${String(scriptPath).replace(/'/g, "''")}' -Force -ErrorAction SilentlyContinue
-`;
-  fs.writeFileSync(scriptPath, script, 'utf8');
-  const child = spawn(
-    'powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-File', scriptPath],
-    {
-      detached: true,
-      stdio: 'ignore',
-      windowsHide: true,
-    }
-  );
+  const dir = path.dirname(exePath);
+  const scriptPath = path.join(dir, `usagi-update-${pid}.cmd`);
+  const logPath = path.join(dir, 'usagi-update.log');
+  const exeQ = `"${String(exePath).replace(/"/g, '')}"`;
+  const newQ = `"${String(newPath).replace(/"/g, '')}"`;
+  const logQ = `"${String(logPath).replace(/"/g, '')}"`;
+
+  // cmd is more reliable than PowerShell for portable exe replace on Windows.
+  const script = [
+    '@echo off',
+    'chcp 65001 >nul',
+    'setlocal EnableExtensions',
+    `set "EXE=${String(exePath).replace(/"/g, '')}"`,
+    `set "NEW=${String(newPath).replace(/"/g, '')}"`,
+    `set "LOG=${String(logPath).replace(/"/g, '')}"`,
+    `echo update start %DATE% %TIME% > "%LOG%"`,
+    `echo exe=%EXE%>> "%LOG%"`,
+    `echo new=%NEW%>> "%LOG%"`,
+    `echo pid=${pid}>> "%LOG%"`,
+    ':waitpid',
+    `tasklist /FI "PID eq ${pid}" 2>NUL | find "${pid}" >NUL`,
+    'if not errorlevel 1 (',
+    '  timeout /t 1 /nobreak >NUL',
+    '  goto waitpid',
+    ')',
+    'echo process exited>> "%LOG%"',
+    'timeout /t 2 /nobreak >NUL',
+    'taskkill /IM UsagiTodo.exe /F >NUL 2>&1',
+    'taskkill /F /IM electron.exe >NUL 2>&1',
+    'timeout /t 1 /nobreak >NUL',
+    'if not exist "%NEW%" (',
+    '  echo missing new file>> "%LOG%"',
+    '  exit /b 1',
+    ')',
+    'set /a TRIES=0',
+    ':replace',
+    'set /a TRIES+=1',
+    'echo replace try %TRIES%>> "%LOG%"',
+    'del /f /q "%EXE%" >NUL 2>&1',
+    'if exist "%EXE%" (',
+    '  if %TRIES% LSS 30 (',
+    '    timeout /t 1 /nobreak >NUL',
+    '    goto replace',
+    '  ) else (',
+    '    echo delete failed>> "%LOG%"',
+    '    exit /b 2',
+    '  )',
+    ')',
+    'move /y "%NEW%" "%EXE%" >NUL',
+    'if not exist "%EXE%" (',
+    '  copy /y "%NEW%" "%EXE%" >NUL',
+    ')',
+    'if not exist "%EXE%" (',
+    '  echo replace failed>> "%LOG%"',
+    '  exit /b 3',
+    ')',
+    'del /f /q "%NEW%" >NUL 2>&1',
+    'echo launch>> "%LOG%"',
+    'start "" "%EXE%"',
+    'timeout /t 1 /nobreak >NUL',
+    'del /f /q "%~f0" >NUL 2>&1',
+    'exit /b 0',
+    '',
+  ].join('\r\n');
+
+  fs.writeFileSync(scriptPath, `\uFEFF${script}`, 'utf8');
+
+  const child = spawn('cmd.exe', ['/c', scriptPath], {
+    cwd: dir,
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: true,
+    env: process.env,
+  });
   child.unref();
+
+  // Keep references unused but validate spawn started.
+  if (!child.pid) {
+    throw new Error('업데이트 재시작 스크립트를 실행하지 못했습니다.');
+  }
+  return { scriptPath, logPath, updaterPid: child.pid, exeQ, newQ, logQ };
 }
 
 ipcMain.handle('app:installUpdate', async () => {
@@ -644,7 +696,6 @@ ipcMain.handle('app:installUpdate', async () => {
     throw new Error('이미 최신 버전이거나 업데이트를 확인할 수 없습니다.');
   }
   if (!info.downloadUrl || !/\.exe(\?|$)/i.test(info.downloadUrl)) {
-    // fallback download URL from tag
     if (info.latest) {
       info.downloadUrl = `https://github.com/${UPDATE_REPO}/releases/download/v${info.latest}/UsagiTodo-Portable.exe`;
     } else {
@@ -656,6 +707,14 @@ ipcMain.handle('app:installUpdate', async () => {
   const dir = path.dirname(exePath);
   const newPath = path.join(dir, 'UsagiTodo-Portable.exe.new');
 
+  try {
+    if (fs.existsSync(newPath)) {
+      fs.unlinkSync(newPath);
+    }
+  } catch {
+    // ignore
+  }
+
   sendUpdateProgress({ stage: 'downloading', percent: 0, latest: info.latest });
   await downloadFile(info.downloadUrl, newPath, (p) => {
     sendUpdateProgress({
@@ -665,10 +724,22 @@ ipcMain.handle('app:installUpdate', async () => {
     });
   });
 
+  const st = fs.statSync(newPath);
+  if (!st || st.size < 1024 * 1024) {
+    try {
+      fs.unlinkSync(newPath);
+    } catch {
+      // ignore
+    }
+    throw new Error('다운로드 파일이 올바르지 않습니다. 다시 시도해 주세요.');
+  }
+
   sendUpdateProgress({ stage: 'restarting', percent: 100, latest: info.latest });
   launchReplaceAndRestart(exePath, newPath);
+
+  // Give the updater process time to start, then force-exit so the file unlocks.
   setTimeout(() => {
-    app.quit();
-  }, 400);
-  return { ok: true, latest: info.latest };
+    app.exit(0);
+  }, 900);
+  return { ok: true, latest: info.latest, exePath, newPath };
 });

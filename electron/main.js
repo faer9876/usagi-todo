@@ -144,6 +144,10 @@ function getStorePath() {
   return path.join(getDataDir(), 'todos.json');
 }
 
+function getSettingsPath() {
+  return path.join(getDataDir(), 'settings.json');
+}
+
 function readStore() {
   const file = getStorePath();
   if (!fs.existsSync(file)) {
@@ -163,6 +167,59 @@ function readStore() {
 
 function writeStore(data) {
   fs.writeFileSync(getStorePath(), JSON.stringify(data, null, 2), 'utf8');
+}
+
+function readSettings() {
+  const file = getSettingsPath();
+  if (!fs.existsSync(file)) {
+    return { autoLaunch: true };
+  }
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return {
+      autoLaunch: parsed && parsed.autoLaunch === false ? false : true,
+    };
+  } catch {
+    return { autoLaunch: true };
+  }
+}
+
+function writeSettings(settings) {
+  fs.writeFileSync(getSettingsPath(), JSON.stringify(settings, null, 2), 'utf8');
+}
+
+function getLaunchExePath() {
+  if (
+    process.env.PORTABLE_EXECUTABLE_FILE &&
+    fs.existsSync(process.env.PORTABLE_EXECUTABLE_FILE)
+  ) {
+    return process.env.PORTABLE_EXECUTABLE_FILE;
+  }
+  const rootExe = path.join(getAppRootDir(), 'UsagiTodo-Portable.exe');
+  if (fs.existsSync(rootExe)) {
+    return rootExe;
+  }
+  return process.execPath;
+}
+
+function applyAutoLaunch(enabled) {
+  const exePath = getLaunchExePath();
+  try {
+    app.setLoginItemSettings({
+      openAtLogin: Boolean(enabled),
+      openAsHidden: false,
+      path: exePath,
+      args: [],
+      name: 'UsagiTodo',
+    });
+  } catch {
+    // ignore platform limitations
+  }
+  return {
+    enabled: Boolean(enabled),
+    path: exePath,
+    openAtLogin: app.getLoginItemSettings({ path: exePath }).openAtLogin,
+  };
 }
 
 function getBackgroundsDir() {
@@ -294,6 +351,12 @@ function startReminderLoop() {
 }
 
 app.whenReady().then(() => {
+  const settings = readSettings();
+  applyAutoLaunch(settings.autoLaunch !== false);
+  if (settings.autoLaunch === undefined) {
+    writeSettings({ autoLaunch: true });
+  }
+
   createWindow();
   startReminderLoop();
 
@@ -465,6 +528,23 @@ async function checkForUpdate() {
 }
 
 ipcMain.handle('app:getVersion', () => app.getVersion());
+
+ipcMain.handle('app:getAutoLaunch', () => {
+  const settings = readSettings();
+  const exePath = getLaunchExePath();
+  const login = app.getLoginItemSettings({ path: exePath });
+  return {
+    enabled: settings.autoLaunch !== false,
+    openAtLogin: Boolean(login.openAtLogin),
+    path: exePath,
+  };
+});
+
+ipcMain.handle('app:setAutoLaunch', (_event, enabled) => {
+  const next = { autoLaunch: Boolean(enabled) };
+  writeSettings(next);
+  return applyAutoLaunch(next.autoLaunch);
+});
 
 ipcMain.handle('app:checkUpdate', async () => {
   return checkForUpdate();

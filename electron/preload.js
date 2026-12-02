@@ -9,6 +9,8 @@ contextBridge.exposeInMainWorld('usagiTodo', {
   getLogo: () => ipcRenderer.invoke('brand:getLogo'),
   getPaths: () => ipcRenderer.invoke('app:getPaths'),
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
+  getAutoLaunch: () => ipcRenderer.invoke('app:getAutoLaunch'),
+  setAutoLaunch: (enabled) => ipcRenderer.invoke('app:setAutoLaunch', enabled),
   checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
   openUpdate: (url) => ipcRenderer.invoke('app:openUpdate', url),
   testNotify: (title) => ipcRenderer.invoke('notify:test', title),

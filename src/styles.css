@@ -40,14 +40,14 @@ input {
   position: relative;
   height: 100%;
   display: grid;
-  grid-template-rows: auto auto auto auto 1fr auto;
+  grid-template-rows: auto auto auto 1fr auto;
   gap: 12px;
   padding: 18px 16px 14px;
   isolation: isolate;
 }
 
-.app-shell:not(:has(#updateBanner:not([hidden]))) {
-  grid-template-rows: auto auto auto 1fr auto;
+.app-shell:has(#updateBanner:not([hidden])) {
+  grid-template-rows: auto auto auto auto 1fr auto;
 }
 
 .update-banner {
@@ -72,14 +72,20 @@ input {
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(255, 246, 200, 0.55), transparent 58%),
+    linear-gradient(180deg, #fff9e8 0%, #fff3c4 100%);
 }
 
 .bg-image {
   position: absolute;
-  right: -8%;
-  bottom: -4%;
-  width: min(92%, 420px);
-  opacity: 0.55;
+  left: 50%;
+  top: 46%;
+  width: min(118%, 560px);
+  max-width: none;
+  transform: translate(-50%, -50%);
+  opacity: 0.42;
+  object-fit: contain;
   filter: saturate(1.05);
   animation: floaty 6s ease-in-out infinite;
 }
@@ -87,10 +93,10 @@ input {
 @keyframes floaty {
   0%,
   100% {
-    transform: translateY(0);
+    transform: translate(-50%, -50%);
   }
   50% {
-    transform: translateY(-10px);
+    transform: translate(-50%, calc(-50% - 10px));
   }
 }
 
@@ -99,6 +105,13 @@ input {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .brand {
@@ -144,7 +157,6 @@ input {
   font-size: 0.82rem;
 }
 
-.composer,
 .list-panel,
 .filters,
 .footer {
@@ -153,12 +165,6 @@ input {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-}
-
-.composer {
-  padding: 14px;
-  display: grid;
-  gap: 10px;
 }
 
 .composer-tools {
@@ -272,10 +278,6 @@ input {
   box-shadow: 0 8px 18px rgba(224, 168, 32, 0.35);
 }
 
-.primary-btn-block {
-  width: 100%;
-}
-
 .ghost-btn {
   padding: 8px 12px;
   background: rgba(255, 255, 255, 0.75);
@@ -304,9 +306,10 @@ input {
 }
 
 .list-panel {
-  padding: 8px;
+  padding: 10px;
   overflow: auto;
   min-height: 0;
+  background: rgba(255, 255, 255, 0.78);
 }
 
 .todo-list {
@@ -457,6 +460,14 @@ input {
   align-items: center;
   gap: 8px;
   min-width: 0;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.autostart-chip {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 0.78rem;
 }
 
 .version-label {

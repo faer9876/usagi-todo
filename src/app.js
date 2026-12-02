@@ -42,6 +42,10 @@ const els = {
   versionLabel: document.getElementById('versionLabel'),
   updateBtn: document.getElementById('updateBtn'),
   updateBanner: document.getElementById('updateBanner'),
+  autoLaunchToggle: document.getElementById('autoLaunchToggle'),
+  addDialog: document.getElementById('addDialog'),
+  addOpenBtn: document.getElementById('addOpenBtn'),
+  addCancel: document.getElementById('addCancel'),
 };
 
 /** @type {{ updateAvailable?: boolean, latest?: string, downloadUrl?: string, releaseUrl?: string } | null} */
@@ -206,7 +210,9 @@ async function addTodo(event) {
   els.color.value = '#F0C94A';
   await persist();
   render();
-  els.title.focus();
+  if (els.addDialog?.open) {
+    els.addDialog.close();
+  }
 }
 
 async function toggleDone(id) {
@@ -389,6 +395,25 @@ async function openUpdatePage() {
   }
 }
 
+async function initAutoLaunch() {
+  if (!api?.getAutoLaunch || !els.autoLaunchToggle) return;
+  try {
+    const info = await api.getAutoLaunch();
+    els.autoLaunchToggle.checked = info.enabled !== false;
+  } catch {
+    els.autoLaunchToggle.checked = true;
+  }
+
+  els.autoLaunchToggle.addEventListener('change', async () => {
+    const enabled = Boolean(els.autoLaunchToggle.checked);
+    try {
+      await api.setAutoLaunch(enabled);
+    } catch {
+      els.autoLaunchToggle.checked = !enabled;
+    }
+  });
+}
+
 async function initUpdateCheck() {
   if (!api?.getVersion || !api?.checkUpdate || !els.versionLabel) {
     return;
@@ -425,11 +450,20 @@ async function init() {
   await initBackgrounds();
   await initLogo();
   render();
+  await initAutoLaunch();
   await initUpdateCheck();
 
   els.form.addEventListener('submit', addTodo);
   els.editForm.addEventListener('submit', saveEdit);
   els.editCancel.addEventListener('click', () => els.editDialog.close());
+
+  els.addOpenBtn?.addEventListener('click', () => {
+    els.form.reset();
+    els.color.value = '#F0C94A';
+    els.addDialog.showModal();
+    setTimeout(() => els.title.focus(), 0);
+  });
+  els.addCancel?.addEventListener('click', () => els.addDialog.close());
 
   els.bgToggle.addEventListener('click', async () => {
     if (api?.listBackgrounds) {

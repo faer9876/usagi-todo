@@ -272,9 +272,9 @@ function createWindow() {
   const iconPath = getCustomIconPath();
   const winOptions = {
     width: 420,
-    height: 720,
+    height: 740,
     minWidth: 360,
-    minHeight: 560,
+    minHeight: 520,
     title: 'Usagi Todo',
     backgroundColor: '#FFFBEB',
     autoHideMenuBar: true,

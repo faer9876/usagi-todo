@@ -41,8 +41,8 @@ input {
   height: 100%;
   display: grid;
   grid-template-rows: auto auto auto 1fr auto;
-  gap: 12px;
-  padding: 18px 16px 14px;
+  gap: 8px;
+  padding: 12px 12px 8px;
   isolation: isolate;
 }
 
@@ -52,8 +52,9 @@ input {
 
 .update-banner {
   border: none;
-  border-radius: 14px;
-  padding: 10px 12px;
+  border-radius: 12px;
+  padding: 7px 10px;
+  font-size: 0.85rem;
   background: linear-gradient(135deg, #ff8fab, #f06292);
   color: #fff;
   font-weight: 700;
@@ -122,14 +123,14 @@ input {
 }
 
 .brand-mark {
-  width: 44px;
-  height: 44px;
+  width: 38px;
+  height: 38px;
   border-radius: 50%;
   display: grid;
   place-items: center;
   background: linear-gradient(145deg, #fff6c8, #f0c94a);
   box-shadow: var(--shadow);
-  font-size: 22px;
+  font-size: 18px;
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -147,14 +148,14 @@ input {
 
 .brand h1 {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 1.2rem;
   letter-spacing: -0.02em;
 }
 
 .tagline {
-  margin: 2px 0 0;
+  margin: 1px 0 0;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.75rem;
 }
 
 .list-panel,
@@ -288,16 +289,17 @@ input {
 
 .filters {
   display: flex;
-  gap: 6px;
-  padding: 8px;
+  gap: 4px;
+  padding: 4px;
 }
 
 .filter-btn {
   flex: 1;
-  padding: 8px 6px;
+  padding: 6px 4px;
   background: transparent;
   color: var(--muted);
   font-weight: 600;
+  font-size: 0.85rem;
 }
 
 .filter-btn.active {
@@ -306,7 +308,7 @@ input {
 }
 
 .list-panel {
-  padding: 10px;
+  padding: 8px;
   overflow: auto;
   min-height: 0;
   background: rgba(255, 255, 255, 0.78);
@@ -317,16 +319,16 @@ input {
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .todo-item {
   display: grid;
   grid-template-columns: auto 1fr auto;
-  gap: 10px;
+  gap: 8px;
   align-items: start;
-  padding: 12px 12px 12px 14px;
-  border-radius: 14px;
+  padding: 9px 10px 9px 12px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--line);
   position: relative;
@@ -448,26 +450,33 @@ input {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 8px 12px;
+  gap: 6px;
+  padding: 4px 8px;
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.75rem;
+  min-height: 0;
 }
 
 .footer-left,
 .footer-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
 }
 
 .autostart-chip {
-  height: 32px;
-  padding: 0 10px;
-  font-size: 0.78rem;
+  height: 26px;
+  padding: 0 8px;
+  font-size: 0.72rem;
+}
+
+.footer .ghost-btn,
+.footer .update-btn {
+  padding: 4px 8px;
+  font-size: 0.72rem;
 }
 
 .version-label {

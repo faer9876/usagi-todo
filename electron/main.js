@@ -43,13 +43,42 @@ function getAppRootDir() {
   if (isDev) {
     return path.join(__dirname, '..');
   }
-  // electron-builder portable sets this to the directory of the .exe the user launched
+
+  const candidates = [];
   if (process.env.PORTABLE_EXECUTABLE_DIR) {
-    return process.env.PORTABLE_EXECUTABLE_DIR;
+    candidates.push(process.env.PORTABLE_EXECUTABLE_DIR);
   }
   if (process.env.PORTABLE_EXECUTABLE_FILE) {
-    return path.dirname(process.env.PORTABLE_EXECUTABLE_FILE);
+    candidates.push(path.dirname(process.env.PORTABLE_EXECUTABLE_FILE));
   }
+  // Some launches put the real portable path in argv
+  if (process.argv && process.argv[0] && /\.exe$/i.test(process.argv[0])) {
+    candidates.push(path.dirname(process.argv[0]));
+  }
+  candidates.push(path.dirname(process.execPath));
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      const resolved = path.resolve(candidate);
+      // Prefer a folder that already has backgrounds/ next to the exe.
+      if (fs.existsSync(path.join(resolved, 'backgrounds'))) {
+        return resolved;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    try {
+      return path.resolve(candidate);
+    } catch {
+      // ignore
+    }
+  }
+
   return path.dirname(process.execPath);
 }
 
@@ -75,6 +104,7 @@ function findAssetFile(baseNames) {
 }
 
 function getCustomLogoDataUrl() {
+  // icon.png도 헤더 로고로 허용 (사용자들이 icon만 넣는 경우가 많음)
   const file = findAssetFile([
     'logo.png',
     'logo.jpg',
@@ -82,6 +112,11 @@ function getCustomLogoDataUrl() {
     'logo.webp',
     'logo.gif',
     'logo.svg',
+    'icon.png',
+    'icon.jpg',
+    'icon.jpeg',
+    'icon.webp',
+    'icon.gif',
   ]);
   return file ? fileToDataUrl(file) : null;
 }
@@ -212,9 +247,11 @@ function showReminder(todo) {
   if (!Notification.isSupported()) {
     return;
   }
+  const body = todo.title || '일정 알림';
+  const isPpuritTest = body === '뿌릿! 야하~';
   const n = new Notification({
-    title: 'Usagi Todo',
-    body: todo.title || '일정 알림',
+    title: isPpuritTest ? '뿌릿!' : 'Usagi Todo',
+    body: isPpuritTest ? '야하~' : body,
     silent: false,
   });
   n.show();
@@ -296,8 +333,29 @@ ipcMain.handle('backgrounds:path', () => {
   return getBackgroundsDir();
 });
 
+ipcMain.handle('backgrounds:openFolder', async () => {
+  const dir = getBackgroundsDir();
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+  } catch {
+    // ignore
+  }
+  const result = await shell.openPath(dir);
+  return { ok: !result, error: result || null, path: dir };
+});
+
 ipcMain.handle('brand:getLogo', () => {
   return getCustomLogoDataUrl();
+});
+
+ipcMain.handle('app:getPaths', () => {
+  return {
+    root: getAppRootDir(),
+    backgrounds: getBackgroundsDir(),
+    execPath: process.execPath,
+    portableDir: process.env.PORTABLE_EXECUTABLE_DIR || null,
+    portableFile: process.env.PORTABLE_EXECUTABLE_FILE || null,
+  };
 });
 
 ipcMain.handle('notify:test', (_event, title) => {

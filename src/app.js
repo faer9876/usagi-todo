@@ -3,8 +3,9 @@ import usagiBgUrl from './assets/usagi-bg.svg';
 const api = window.usagiTodo;
 
 const DEFAULT_BG = usagiBgUrl;
-const BG_KEY = 'usagi-todo-bg';
+const BG_KEY = 'usagi-todo-bg-name';
 const FILTER_KEY = 'usagi-todo-filter';
+const DEFAULT_BG_NAME = '__default__';
 
 /** @type {Array<any>} */
 let todos = [];
@@ -25,6 +26,7 @@ const els = {
   bgDialog: document.getElementById('bgDialog'),
   bgOptions: document.getElementById('bgOptions'),
   bgClose: document.getElementById('bgClose'),
+  bgOpenFolder: document.getElementById('bgOpenFolder'),
   bgHint: document.getElementById('bgHint'),
   brandLogo: document.getElementById('brandLogo'),
   brandFallback: document.getElementById('brandFallback'),
@@ -253,9 +255,31 @@ async function saveEdit(event) {
   render();
 }
 
-function applyBackground(src) {
-  els.bgImage.src = src;
-  localStorage.setItem(BG_KEY, src);
+function applyBackgroundByName(name) {
+  if (!name || name === DEFAULT_BG_NAME) {
+    els.bgImage.src = DEFAULT_BG;
+    localStorage.setItem(BG_KEY, DEFAULT_BG_NAME);
+    return;
+  }
+  const found = customBackgrounds.find(
+    (b) => b.name.toLowerCase() === String(name).toLowerCase()
+  );
+  if (found) {
+    els.bgImage.src = found.dataUrl;
+    localStorage.setItem(BG_KEY, found.name);
+    return;
+  }
+  els.bgImage.src = DEFAULT_BG;
+  localStorage.setItem(BG_KEY, DEFAULT_BG_NAME);
+}
+
+function pickAutoBackgroundName() {
+  const preferred = ['bg.png', 'background.png', 'usagi.png', 'bg.jpg', 'background.jpg'];
+  for (const name of preferred) {
+    const found = customBackgrounds.find((b) => b.name.toLowerCase() === name);
+    if (found) return found.name;
+  }
+  return customBackgrounds[0] ? customBackgrounds[0].name : DEFAULT_BG_NAME;
 }
 
 async function refreshBackgroundsHint() {
@@ -263,28 +287,34 @@ async function refreshBackgroundsHint() {
   if (api?.getBackgroundsPath) {
     const p = await api.getBackgroundsPath();
     els.bgHint.innerHTML = p
-      ? `이미지 폴더: <code>${p}</code><br/>logo.png=헤더 / 그 외=아래에서 선택`
+      ? `이미지 폴더: <code>${p}</code><br/>logo/icon.png = 헤더 · bg.png 등 = 아래에서 선택(또는 자동)`
       : '기본 일러스트 또는 <code>backgrounds/</code> 폴더의 이미지';
   }
 }
 
 function renderBgOptions() {
   els.bgOptions.innerHTML = '';
-  const current = localStorage.getItem(BG_KEY) || DEFAULT_BG;
-  const options = [{ name: '기본 우사기', dataUrl: DEFAULT_BG }, ...customBackgrounds];
+  const currentName = localStorage.getItem(BG_KEY) || DEFAULT_BG_NAME;
+  const options = [
+    { name: DEFAULT_BG_NAME, label: '기본 우사기', dataUrl: DEFAULT_BG },
+    ...customBackgrounds.map((b) => ({ ...b, label: b.name })),
+  ];
 
   for (const opt of options) {
+    const selected =
+      opt.name === currentName ||
+      (opt.name === DEFAULT_BG_NAME && currentName === DEFAULT_BG_NAME);
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = `bg-option${opt.dataUrl === current ? ' selected' : ''}`;
+    btn.className = `bg-option${selected ? ' selected' : ''}`;
     const img = document.createElement('img');
     img.src = opt.dataUrl;
-    img.alt = opt.name;
+    img.alt = opt.label;
     const label = document.createElement('span');
-    label.textContent = opt.name;
+    label.textContent = opt.label;
     btn.append(img, label);
     btn.addEventListener('click', () => {
-      applyBackground(opt.dataUrl);
+      applyBackgroundByName(opt.name);
       renderBgOptions();
     });
     els.bgOptions.appendChild(btn);
@@ -309,8 +339,15 @@ async function initBackgrounds() {
     customBackgrounds = await api.listBackgrounds();
   }
   const saved = localStorage.getItem(BG_KEY);
-  const customMatch = customBackgrounds.find((b) => b.dataUrl === saved);
-  applyBackground(customMatch ? customMatch.dataUrl : DEFAULT_BG);
+  if (saved && saved !== DEFAULT_BG_NAME) {
+    const exists = customBackgrounds.some(
+      (b) => b.name.toLowerCase() === saved.toLowerCase()
+    );
+    applyBackgroundByName(exists ? saved : pickAutoBackgroundName());
+    return;
+  }
+  // 저장된 선택이 없으면 bg.png 등 자동 적용
+  applyBackgroundByName(pickAutoBackgroundName());
 }
 
 function bindFilters() {
@@ -374,6 +411,11 @@ async function init() {
     els.bgDialog.showModal();
   });
   els.bgClose.addEventListener('click', () => els.bgDialog.close());
+  els.bgOpenFolder?.addEventListener('click', async () => {
+    if (api?.openBackgroundsFolder) {
+      await api.openBackgroundsFolder();
+    }
+  });
 
   els.updateBtn?.addEventListener('click', async () => {
     const url = updateInfo?.downloadUrl || updateInfo?.releaseUrl;
@@ -384,11 +426,11 @@ async function init() {
 
   els.testNotifyBtn.addEventListener('click', async () => {
     if (api?.testNotify) {
-      await api.testNotify('우사기가 알림을 보냈어요!');
+      await api.testNotify('뿌릿! 야하~');
     } else if ('Notification' in window) {
       const permission = await Notification.requestPermission();
       if (permission === 'granted') {
-        new Notification('Usagi Todo', { body: '우사기가 알림을 보냈어요!' });
+        new Notification('뿌릿!', { body: '야하~' });
       }
     }
   });

@@ -40,10 +40,30 @@ input {
   position: relative;
   height: 100%;
   display: grid;
-  grid-template-rows: auto auto auto 1fr auto;
+  grid-template-rows: auto auto auto auto 1fr auto;
   gap: 12px;
   padding: 18px 16px 14px;
   isolation: isolate;
+}
+
+.app-shell:not(:has(#updateBanner:not([hidden]))) {
+  grid-template-rows: auto auto auto 1fr auto;
+}
+
+.update-banner {
+  border: none;
+  border-radius: 14px;
+  padding: 10px 12px;
+  background: linear-gradient(135deg, #ff8fab, #f06292);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: center;
+  box-shadow: 0 8px 18px rgba(240, 98, 146, 0.3);
+}
+
+.update-banner:hover {
+  transform: translateY(-1px);
 }
 
 .bg-layer {

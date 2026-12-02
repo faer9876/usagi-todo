@@ -387,43 +387,81 @@ function isRemoteNewer(remoteVersion, localVersion) {
   return false;
 }
 
+async function checkLatestViaRedirect() {
+  const res = await fetch(`https://github.com/${UPDATE_REPO}/releases/latest`, {
+    method: 'GET',
+    redirect: 'follow',
+    headers: { 'User-Agent': 'UsagiTodo-Updater' },
+  });
+  const finalUrl = res.url || '';
+  const match = finalUrl.match(/\/releases\/tag\/v?([^/?#]+)/i);
+  if (!match) {
+    throw new Error('latest redirect parse failed');
+  }
+  const latest = match[1].replace(/^v/i, '');
+  return {
+    latest,
+    releaseUrl: finalUrl,
+    downloadUrl: `https://github.com/${UPDATE_REPO}/releases/download/v${latest}/UsagiTodo-Portable.exe`,
+  };
+}
+
+async function checkLatestViaApi() {
+  const res = await fetch(
+    `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
+    {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'User-Agent': 'UsagiTodo-Updater',
+      },
+    }
+  );
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  const latest = String(data.tag_name || '').replace(/^v/i, '');
+  const asset = (data.assets || []).find((item) =>
+    /UsagiTodo-Portable\.exe$/i.test(item.name || '')
+  );
+  return {
+    latest,
+    releaseUrl: data.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`,
+    downloadUrl: asset
+      ? asset.browser_download_url
+      : `https://github.com/${UPDATE_REPO}/releases/download/v${latest}/UsagiTodo-Portable.exe`,
+  };
+}
+
 async function checkForUpdate() {
   const current = app.getVersion();
-  try {
-    const res = await fetch(
-      `https://api.github.com/repos/${UPDATE_REPO}/releases/latest`,
-      {
-        headers: {
-          Accept: 'application/vnd.github+json',
-          'User-Agent': 'UsagiTodo-Updater',
-        },
+  const errors = [];
+
+  for (const checker of [checkLatestViaRedirect, checkLatestViaApi]) {
+    try {
+      const info = await checker();
+      if (!info.latest) {
+        throw new Error('empty latest version');
       }
-    );
-    if (!res.ok) {
-      return { updateAvailable: false, current, error: `HTTP ${res.status}` };
+      return {
+        updateAvailable: isRemoteNewer(info.latest, current),
+        current,
+        latest: info.latest,
+        releaseUrl: info.releaseUrl,
+        downloadUrl: info.downloadUrl,
+      };
+    } catch (err) {
+      errors.push(err && err.message ? err.message : String(err));
     }
-    const data = await res.json();
-    const latestTag = data.tag_name || '';
-    const latest = latestTag.replace(/^v/i, '');
-    const asset = (data.assets || []).find((item) =>
-      /UsagiTodo-Portable\.exe$/i.test(item.name || '')
-    );
-    return {
-      updateAvailable: isRemoteNewer(latest, current),
-      current,
-      latest,
-      releaseUrl: data.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`,
-      downloadUrl: asset
-        ? asset.browser_download_url
-        : data.html_url || `https://github.com/${UPDATE_REPO}/releases/latest`,
-    };
-  } catch (err) {
-    return {
-      updateAvailable: false,
-      current,
-      error: err && err.message ? err.message : 'update check failed',
-    };
   }
+
+  return {
+    updateAvailable: false,
+    current,
+    error: errors.join(' | ') || 'update check failed',
+    releaseUrl: `https://github.com/${UPDATE_REPO}/releases/latest`,
+    downloadUrl: `https://github.com/${UPDATE_REPO}/releases/latest`,
+  };
 }
 
 ipcMain.handle('app:getVersion', () => app.getVersion());

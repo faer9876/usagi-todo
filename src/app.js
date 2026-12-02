@@ -41,6 +41,7 @@ const els = {
   testNotifyBtn: document.getElementById('testNotifyBtn'),
   versionLabel: document.getElementById('versionLabel'),
   updateBtn: document.getElementById('updateBtn'),
+  updateBanner: document.getElementById('updateBanner'),
 };
 
 /** @type {{ updateAvailable?: boolean, latest?: string, downloadUrl?: string, releaseUrl?: string } | null} */
@@ -364,29 +365,57 @@ function bindFilters() {
   });
 }
 
+function showUpdateUi(info) {
+  const available = Boolean(info?.updateAvailable);
+  if (els.updateBtn) {
+    els.updateBtn.hidden = !available;
+    if (available) {
+      els.updateBtn.textContent = `업데이트 v${info.latest}`;
+      els.updateBtn.title = `새 버전 v${info.latest} 받기`;
+    }
+  }
+  if (els.updateBanner) {
+    els.updateBanner.hidden = !available;
+    if (available) {
+      els.updateBanner.textContent = `새 버전 v${info.latest} — 탭해서 받기`;
+    }
+  }
+}
+
+async function openUpdatePage() {
+  const url = updateInfo?.downloadUrl || updateInfo?.releaseUrl;
+  if (api?.openUpdate) {
+    await api.openUpdate(url);
+  }
+}
+
 async function initUpdateCheck() {
-  if (!api?.getVersion || !api?.checkUpdate || !els.updateBtn || !els.versionLabel) {
+  if (!api?.getVersion || !api?.checkUpdate || !els.versionLabel) {
     return;
   }
 
+  let version = '';
   try {
-    const version = await api.getVersion();
+    version = await api.getVersion();
     els.versionLabel.textContent = `v${version}`;
+    els.versionLabel.title = '릴리즈 페이지 열기';
+    els.versionLabel.style.cursor = 'pointer';
   } catch {
     els.versionLabel.textContent = '';
   }
 
   try {
     updateInfo = await api.checkUpdate();
-    if (updateInfo?.updateAvailable) {
-      els.updateBtn.hidden = false;
-      els.updateBtn.textContent = `업데이트 v${updateInfo.latest}`;
-      els.updateBtn.title = `새 버전 v${updateInfo.latest} 받기`;
-    } else {
-      els.updateBtn.hidden = true;
+    if (updateInfo?.error && !updateInfo.updateAvailable) {
+      els.versionLabel.textContent = version
+        ? `v${version} · 확인실패`
+        : '확인실패';
+      els.versionLabel.title = updateInfo.error;
     }
-  } catch {
-    els.updateBtn.hidden = true;
+    showUpdateUi(updateInfo);
+  } catch (err) {
+    showUpdateUi({ updateAvailable: false });
+    els.versionLabel.title = err && err.message ? err.message : 'update check failed';
   }
 }
 
@@ -396,7 +425,7 @@ async function init() {
   await initBackgrounds();
   await initLogo();
   render();
-  initUpdateCheck();
+  await initUpdateCheck();
 
   els.form.addEventListener('submit', addTodo);
   els.editForm.addEventListener('submit', saveEdit);
@@ -417,12 +446,9 @@ async function init() {
     }
   });
 
-  els.updateBtn?.addEventListener('click', async () => {
-    const url = updateInfo?.downloadUrl || updateInfo?.releaseUrl;
-    if (api?.openUpdate) {
-      await api.openUpdate(url);
-    }
-  });
+  els.updateBtn?.addEventListener('click', openUpdatePage);
+  els.updateBanner?.addEventListener('click', openUpdatePage);
+  els.versionLabel?.addEventListener('click', openUpdatePage);
 
   els.testNotifyBtn.addEventListener('click', async () => {
     if (api?.testNotify) {

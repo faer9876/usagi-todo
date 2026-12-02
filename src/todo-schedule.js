@@ -98,7 +98,10 @@ export function upcomingKey(todo) {
   return span.start ? span.start.getTime() : Number.MAX_SAFE_INTEGER;
 }
 
-export function compareTodos(a, b, day = new Date()) {
+/** Category-first ordering used to seed / place new items. */
+export function compareByCategory(a, b, day = new Date()) {
+  if (Boolean(a?.done) !== Boolean(b?.done)) return a?.done ? 1 : -1;
+
   const ra = sortRank(a, day);
   const rb = sortRank(b, day);
   if (ra !== rb) return ra - rb;
@@ -109,11 +112,27 @@ export function compareTodos(a, b, day = new Date()) {
     if (ka !== kb) return ka - kb;
   }
 
+  return (a?.createdAt || 0) - (b?.createdAt || 0);
+}
+
+/** Display order: manual drag order wins, done stays last. */
+export function compareTodos(a, b, day = new Date()) {
+  if (Boolean(a?.done) !== Boolean(b?.done)) return a?.done ? 1 : -1;
+
   const oa = Number.isFinite(a?.order) ? a.order : Number.MAX_SAFE_INTEGER;
   const ob = Number.isFinite(b?.order) ? b.order : Number.MAX_SAFE_INTEGER;
   if (oa !== ob) return oa - ob;
 
-  return (a?.createdAt || 0) - (b?.createdAt || 0);
+  return compareByCategory(a, b, day);
+}
+
+export function reindexByCategory(list, day = new Date()) {
+  if (!Array.isArray(list)) return [];
+  const sorted = list.slice().sort((a, b) => compareByCategory(a, b, day));
+  sorted.forEach((todo, index) => {
+    todo.order = index;
+  });
+  return list;
 }
 
 export function formatDateKey(key) {

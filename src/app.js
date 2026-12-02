@@ -7,11 +7,13 @@ import {
   isRepeatEnabled,
 } from './recurrence.js';
 import {
+  compareByCategory,
   compareTodos,
   ensureTodoOrders,
   formatPeriodLabel,
   normalizeDateKey,
   purgeCompletedTodos,
+  reindexByCategory,
   sortRank,
 } from './todo-schedule.js';
 
@@ -328,26 +330,59 @@ async function applyCompletedPurge() {
   }
 }
 
-async function reorderWithinRank(dragId, targetId) {
-  if (!dragId || !targetId || dragId === targetId) return;
-  const dragTodo = todos.find((t) => t.id === dragId);
-  const targetTodo = todos.find((t) => t.id === targetId);
-  if (!dragTodo || !targetTodo) return;
-  if (sortRank(dragTodo) !== sortRank(targetTodo)) return;
+function placeTodoByCategory(todo) {
+  const others = todos.filter((t) => t.id !== todo.id).sort(compareTodos);
+  const rank = sortRank(todo);
+  let insertAt = others.length;
+  for (let i = 0; i < others.length; i += 1) {
+    const r = sortRank(others[i]);
+    if (r > rank || (r === rank && compareByCategory(todo, others[i]) < 0)) {
+      insertAt = i;
+      break;
+    }
+    if (r === rank) insertAt = i + 1;
+  }
+  others.splice(insertAt, 0, todo);
+  others.forEach((item, index) => {
+    item.order = index;
+  });
+  todos = others;
+}
 
-  const rank = sortRank(dragTodo);
-  const group = todos
-    .filter((t) => sortRank(t) === rank)
-    .sort((a, b) => compareTodos(a, b));
-  const from = group.findIndex((t) => t.id === dragId);
-  const to = group.findIndex((t) => t.id === targetId);
+async function reorderByDrop(dragId, targetId) {
+  if (!dragId || !targetId || dragId === targetId) return;
+
+  const visible = filteredTodos().sort(compareTodos);
+  const from = visible.findIndex((t) => t.id === dragId);
+  const to = visible.findIndex((t) => t.id === targetId);
   if (from < 0 || to < 0 || from === to) return;
 
-  const [moved] = group.splice(from, 1);
-  group.splice(to, 0, moved);
-  group.forEach((todo, index) => {
-    todo.order = index;
-  });
+  const [moved] = visible.splice(from, 1);
+  visible.splice(to, 0, moved);
+
+  if (filter === 'all') {
+    visible.forEach((todo, index) => {
+      todo.order = index;
+    });
+  } else {
+    const all = todos.slice().sort(compareTodos);
+    const visibleIds = new Set(visible.map((t) => t.id));
+    const merged = [];
+    let cursor = 0;
+    for (const todo of all) {
+      if (visibleIds.has(todo.id)) {
+        merged.push(visible[cursor]);
+        cursor += 1;
+      } else {
+        merged.push(todo);
+      }
+    }
+    merged.forEach((todo, index) => {
+      todo.order = index;
+    });
+    todos = merged;
+  }
+
   await persist();
   render();
 }
@@ -398,44 +433,60 @@ function render() {
     li.draggable = true;
     li.style.setProperty('--item-accent', normalizeColor(todo.color));
 
-    li.addEventListener('dragstart', (event) => {
+    const beginDrag = (event) => {
+      if (event.target.closest('button, a, input, select, textarea')) {
+        event.preventDefault();
+        return;
+      }
       dragTodoId = todo.id;
       li.classList.add('dragging');
       event.dataTransfer.effectAllowed = 'move';
       event.dataTransfer.setData('text/plain', todo.id);
-    });
-    li.addEventListener('dragend', () => {
+      try {
+        event.dataTransfer.setDragImage(li, 24, 16);
+      } catch {
+        // ignore unsupported setDragImage
+      }
+    };
+    const endDrag = () => {
       dragTodoId = null;
       li.classList.remove('dragging');
       els.list.querySelectorAll('.todo-item.drag-over').forEach((el) => {
         el.classList.remove('drag-over');
       });
-    });
+    };
+
+    li.addEventListener('dragstart', beginDrag);
+    li.addEventListener('dragend', endDrag);
     li.addEventListener('dragover', (event) => {
       event.preventDefault();
       event.dataTransfer.dropEffect = 'move';
       li.classList.add('drag-over');
     });
-    li.addEventListener('dragleave', () => {
+    li.addEventListener('dragleave', (event) => {
+      if (event.currentTarget.contains(event.relatedTarget)) return;
       li.classList.remove('drag-over');
     });
     li.addEventListener('drop', async (event) => {
       event.preventDefault();
+      event.stopPropagation();
       li.classList.remove('drag-over');
       const fromId = dragTodoId || event.dataTransfer.getData('text/plain');
-      await reorderWithinRank(fromId, todo.id);
+      await reorderByDrop(fromId, todo.id);
     });
 
-    const handle = document.createElement('button');
-    handle.type = 'button';
+    const handle = document.createElement('div');
     handle.className = 'drag-handle';
     handle.title = '드래그해서 순서 변경';
     handle.setAttribute('aria-label', '순서 변경');
-    handle.addEventListener('click', (event) => event.preventDefault());
+    handle.draggable = true;
+    handle.addEventListener('dragstart', beginDrag);
+    handle.addEventListener('dragend', endDrag);
 
     const check = document.createElement('button');
     check.type = 'button';
     check.className = 'check-btn';
+    check.draggable = false;
     check.title = todo.done ? '미완료로' : '완료';
     check.addEventListener('click', () => toggleDone(todo.id));
 
@@ -519,7 +570,7 @@ async function addTodo(event) {
   }
   remindAt = ensureFutureRemindAt(remindAt, repeat);
 
-  todos.push({
+  const created = {
     id: uid(),
     title,
     done: false,
@@ -532,7 +583,8 @@ async function addTodo(event) {
     notified: false,
     order: nextOrderValue(),
     createdAt: Date.now(),
-  });
+  };
+  placeTodoByCategory(created);
 
   els.form.reset();
   setSelectedColor(els.color, els.todoColorPalette, DEFAULT_COLOR);
@@ -885,7 +937,11 @@ async function init() {
     startDate: normalizeDateKey(todo.startDate),
     endDate: normalizeDateKey(todo.endDate),
   }));
+  const hadOrders = todos.some((todo) => Number.isFinite(todo.order));
   ensureTodoOrders(todos);
+  if (!hadOrders) {
+    reindexByCategory(todos);
+  }
   await applyCompletedPurge();
   await initBackgrounds();
   await initLogo();

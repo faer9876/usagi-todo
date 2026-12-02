@@ -356,7 +356,7 @@ input {
   grid-template-columns: auto auto 1fr auto;
   gap: 6px;
   align-items: center;
-  padding: 7px 8px 7px 10px;
+  padding: 4px 8px 4px 10px;
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.9);
   border: 1px solid var(--line);
@@ -364,6 +364,7 @@ input {
   overflow: hidden;
   animation: pop-in 0.25s ease;
   min-height: 0;
+  user-select: none;
 }
 
 .todo-item.dragging {
@@ -375,19 +376,21 @@ input {
 }
 
 .drag-handle {
-  width: 16px;
-  height: 24px;
+  width: 14px;
+  height: 22px;
   border: none;
   padding: 0;
   margin: 0;
   background:
-    radial-gradient(circle, var(--muted) 1.2px, transparent 1.3px) 0 4px / 8px 8px,
-    radial-gradient(circle, var(--muted) 1.2px, transparent 1.3px) 8px 4px / 8px 8px;
+    radial-gradient(circle, var(--muted) 1.2px, transparent 1.3px) 0 3px / 7px 7px,
+    radial-gradient(circle, var(--muted) 1.2px, transparent 1.3px) 7px 3px / 7px 7px;
   background-repeat: repeat-y;
   background-color: transparent;
   cursor: grab;
-  opacity: 0.55;
+  opacity: 0.7;
   flex-shrink: 0;
+  -webkit-user-drag: element;
+  user-select: none;
 }
 
 .drag-handle:active {
@@ -454,18 +457,18 @@ input {
   margin: 0;
   font-family: var(--font-display);
   font-weight: 400;
-  font-size: 1.05rem;
+  font-size: 0.9rem;
   word-break: break-word;
-  line-height: 1.25;
+  line-height: 1.2;
 }
 
 .todo-meta {
-  margin-top: 2px;
+  margin-top: 1px;
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.68rem;
   font-weight: 700;
 }
 
@@ -494,7 +497,7 @@ input {
   padding: 2px 5px;
   border-radius: 6px;
   font-family: var(--font-display);
-  font-size: 0.85rem;
+  font-size: 0.7rem;
   white-space: nowrap;
   text-align: center;
 }

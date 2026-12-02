@@ -12,8 +12,13 @@ const { purgeCompletedTodos } = require('./todo-schedule');
 
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 const UPDATE_REPO = 'faer9876/usagi-todo';
+const APP_USER_MODEL_ID = 'com.anymate.usagitodo';
 let mainWindow = null;
 let reminderTimer = null;
+
+if (process.platform === 'win32') {
+  app.setAppUserModelId(APP_USER_MODEL_ID);
+}
 
 const RESERVED_ASSET_NAMES = new Set([
   'logo.png',
@@ -137,7 +142,107 @@ function getCustomIconPath() {
     'icon.jpeg',
     'icon.webp',
     'logo.png',
+    'logo.jpg',
+    'logo.jpeg',
+    'logo.webp',
   ]);
+}
+
+function getStableIconDir() {
+  const dir = path.join(app.getPath('userData'), 'icons');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+/** Copy user icon to a stable path so taskbar pin keeps it after relaunch. */
+function ensureStableAppIcon() {
+  const source = getCustomIconPath();
+  if (!source) return null;
+
+  try {
+    const img = nativeImage.createFromPath(source);
+    if (img.isEmpty()) return source;
+
+    const dir = getStableIconDir();
+    const pngPath = path.join(dir, 'app-icon.png');
+    const sized = img.resize({ width: 256, height: 256, quality: 'best' });
+    fs.writeFileSync(pngPath, sized.toPNG());
+
+    // Keep original too (ico/png) for shell shortcut preferences.
+    const ext = path.extname(source).toLowerCase() || '.png';
+    const rawPath = path.join(dir, `app-icon-raw${ext}`);
+    fs.copyFileSync(source, rawPath);
+    return ext === '.ico' ? rawPath : pngPath;
+  } catch {
+    return source;
+  }
+}
+
+function syncStartMenuShortcut(iconPath) {
+  if (process.platform !== 'win32') return;
+  try {
+    const exePath = getLaunchExePath();
+    if (!exePath || !fs.existsSync(exePath)) return;
+
+    const shortcutPath = path.join(
+      app.getPath('appData'),
+      'Microsoft',
+      'Windows',
+      'Start Menu',
+      'Programs',
+      'UsagiTodo.lnk'
+    );
+
+    const options = {
+      target: exePath,
+      cwd: path.dirname(exePath),
+      description: 'Usagi Todo',
+      appUserModelId: APP_USER_MODEL_ID,
+    };
+    if (iconPath && fs.existsSync(iconPath)) {
+      options.icon = iconPath;
+      options.iconIndex = 0;
+    }
+
+    const operation = fs.existsSync(shortcutPath) ? 'replace' : 'create';
+    shell.writeShortcutLink(shortcutPath, operation, options);
+  } catch {
+    // ignore shortcut failures
+  }
+}
+
+function applyWindowsTaskbarIdentity(win) {
+  if (process.platform !== 'win32' || !win || win.isDestroyed()) return;
+
+  const iconPath = ensureStableAppIcon();
+  const exePath = getLaunchExePath();
+
+  if (iconPath) {
+    try {
+      win.setIcon(nativeImage.createFromPath(iconPath));
+    } catch {
+      // ignore
+    }
+  }
+
+  try {
+    const details = {
+      appId: APP_USER_MODEL_ID,
+      relaunchDisplayName: 'Usagi Todo',
+    };
+    if (exePath) {
+      details.relaunchCommand = `"${exePath}"`;
+    }
+    if (iconPath) {
+      details.appIconPath = iconPath;
+      details.appIconIndex = 0;
+    }
+    win.setAppDetails(details);
+  } catch {
+    // ignore older Electron / non-Windows
+  }
+
+  syncStartMenuShortcut(iconPath);
 }
 
 function getDataDir() {
@@ -317,15 +422,8 @@ function uniqueBackgroundName(dir, originalName) {
   return candidate;
 }
 
-function clearLogoFiles(dir) {
-  for (const name of [
-    'logo.png',
-    'logo.jpg',
-    'logo.jpeg',
-    'logo.webp',
-    'logo.gif',
-    'logo.svg',
-  ]) {
+function clearNamedAssets(dir, names) {
+  for (const name of names) {
     const full = path.join(dir, name);
     if (fs.existsSync(full)) {
       try {
@@ -335,6 +433,28 @@ function clearLogoFiles(dir) {
       }
     }
   }
+}
+
+function clearLogoFiles(dir) {
+  clearNamedAssets(dir, [
+    'logo.png',
+    'logo.jpg',
+    'logo.jpeg',
+    'logo.webp',
+    'logo.gif',
+    'logo.svg',
+  ]);
+}
+
+function clearIconFiles(dir) {
+  clearNamedAssets(dir, [
+    'icon.png',
+    'icon.jpg',
+    'icon.jpeg',
+    'icon.webp',
+    'icon.gif',
+    'icon.ico',
+  ]);
 }
 
 async function pickImageFile(title) {
@@ -350,7 +470,7 @@ async function pickImageFile(title) {
 }
 
 function createWindow() {
-  const iconPath = getCustomIconPath();
+  const iconPath = ensureStableAppIcon() || getCustomIconPath();
   const winOptions = {
     width: 420,
     height: 700,
@@ -371,6 +491,7 @@ function createWindow() {
   }
 
   mainWindow = new BrowserWindow(winOptions);
+  applyWindowsTaskbarIdentity(mainWindow);
 
   if (isDev) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
@@ -552,15 +673,28 @@ ipcMain.handle('brand:importLogo', async () => {
     return { ok: false, canceled: true };
   }
   const dir = ensureBackgroundsDir();
+  const root = getAppRootDir();
   const ext = path.extname(src).toLowerCase();
   const safeExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(ext)
     ? ext
     : '.png';
   clearLogoFiles(dir);
-  // Also clear logo files next to exe root if present.
-  clearLogoFiles(getAppRootDir());
+  clearLogoFiles(root);
+  clearIconFiles(dir);
+  clearIconFiles(root);
   const dest = path.join(dir, `logo${safeExt}`);
+  const iconDest = path.join(dir, `icon${safeExt === '.svg' ? '.png' : safeExt}`);
   fs.copyFileSync(src, dest);
+  try {
+    if (safeExt === '.svg') {
+      // Window/taskbar icon needs raster; keep logo.svg and skip icon copy.
+    } else {
+      fs.copyFileSync(src, iconDest);
+    }
+  } catch {
+    // ignore icon mirror failure
+  }
+  applyWindowsTaskbarIdentity(mainWindow);
   return {
     ok: true,
     name: path.basename(dest),

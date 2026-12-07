@@ -1,6 +1,10 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('usagiTodo', {
+  setActiveAccount: (loginId) => ipcRenderer.invoke('account:setActive', loginId),
+  clearActiveAccount: () => ipcRenderer.invoke('account:clear'),
+  getAccountPrefs: () => ipcRenderer.invoke('account:getPrefs'),
+  setAccountPrefs: (payload) => ipcRenderer.invoke('account:setPrefs', payload),
   getTodos: () => ipcRenderer.invoke('todos:get'),
   saveTodos: (todos) => ipcRenderer.invoke('todos:save', todos),
   listBackgrounds: () => ipcRenderer.invoke('backgrounds:list'),

@@ -16,6 +16,8 @@ const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 let mainWindow = null;
 let reminderTimer = null;
+/** @type {string|null} sanitized login_id for per-account local data */
+let activeAccountId = null;
 
 if (process.platform === 'win32') {
   app.setAppUserModelId(APP_USER_MODEL_ID);
@@ -98,9 +100,15 @@ function getAppRootDir() {
 
 function findAssetFile(baseNames) {
   const root = getAppRootDir();
-  const dirs = [path.join(root, 'backgrounds'), root];
-  if (isDev) {
-    dirs.push(path.join(__dirname, '..', 'backgrounds'));
+  const dirs = [];
+  const accountBg = getAccountBackgroundsDir();
+  if (accountBg) dirs.push(accountBg);
+  // Shared beside-exe assets only when no account is active (pre-login).
+  if (!resolveAccountId()) {
+    dirs.push(path.join(root, 'backgrounds'), root);
+    if (isDev) {
+      dirs.push(path.join(__dirname, '..', 'backgrounds'));
+    }
   }
 
   const seen = new Set();
@@ -149,9 +157,12 @@ function getCustomLogoDataUrl() {
     'icon.gif',
   ]);
   if (file) return fileToDataUrl(file);
-  // After update, beside-exe assets may lag; keep last uploaded icon.
-  const stable = getStableLogoFallbackPath();
-  return stable ? fileToDataUrl(stable) : null;
+  // Shared stable fallback only before any account is selected.
+  if (!resolveAccountId()) {
+    const stable = getStableLogoFallbackPath();
+    return stable ? fileToDataUrl(stable) : null;
+  }
+  return null;
 }
 
 function getBundledIconPath() {
@@ -385,16 +396,220 @@ function getDataDir() {
   return dir;
 }
 
-function getStorePath() {
-  return path.join(getDataDir(), 'todos.json');
+function sanitizeAccountId(loginId) {
+  const raw = String(loginId || '')
+    .trim()
+    .toLowerCase();
+  const safe = raw.replace(/[^a-z0-9._-]/g, '_').slice(0, 64);
+  return safe || null;
 }
 
-function getSettingsPath() {
+function getGlobalSettingsPath() {
+  return path.join(getDataDir(), 'global.json');
+}
+
+function getLegacySettingsPath() {
   return path.join(getDataDir(), 'settings.json');
 }
 
-function readStore() {
-  const file = getStorePath();
+function getLegacyStorePath() {
+  return path.join(getDataDir(), 'todos.json');
+}
+
+function getLegacyMigratedFlagPath() {
+  return path.join(getDataDir(), '.legacy-migrated');
+}
+
+function normalizeGlobalSettings(raw) {
+  const parsed = raw && typeof raw === 'object' ? raw : {};
+  return {
+    autoLaunch: parsed.autoLaunch === false ? false : true,
+    chatUrl:
+      typeof parsed.chatUrl === 'string' && parsed.chatUrl.trim()
+        ? parsed.chatUrl.trim().replace(/\/$/, '')
+        : '',
+    lastAccountId:
+      typeof parsed.lastAccountId === 'string' && parsed.lastAccountId.trim()
+        ? sanitizeAccountId(parsed.lastAccountId)
+        : null,
+  };
+}
+
+function readGlobalSettings() {
+  const file = getGlobalSettingsPath();
+  if (fs.existsSync(file)) {
+    try {
+      return normalizeGlobalSettings(JSON.parse(fs.readFileSync(file, 'utf8')));
+    } catch {
+      /* fall through */
+    }
+  }
+  // migrate once from legacy settings.json
+  const legacy = getLegacySettingsPath();
+  if (fs.existsSync(legacy)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(legacy, 'utf8'));
+      return normalizeGlobalSettings({
+        autoLaunch: parsed.autoLaunch,
+        chatUrl: parsed.chatUrl,
+      });
+    } catch {
+      /* ignore */
+    }
+  }
+  return normalizeGlobalSettings({ autoLaunch: true });
+}
+
+function writeGlobalSettings(patch) {
+  const next = normalizeGlobalSettings({ ...readGlobalSettings(), ...patch });
+  fs.writeFileSync(getGlobalSettingsPath(), JSON.stringify(next, null, 2), 'utf8');
+  return next;
+}
+
+function resolveAccountId(explicit) {
+  if (explicit) return sanitizeAccountId(explicit);
+  if (activeAccountId) return activeAccountId;
+  return readGlobalSettings().lastAccountId || null;
+}
+
+function getAccountDir(accountId = resolveAccountId()) {
+  const id = sanitizeAccountId(accountId);
+  if (!id) return null;
+  const dir = path.join(getDataDir(), 'accounts', id);
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function getAccountBackgroundsDir(accountId = resolveAccountId()) {
+  const accountDir = getAccountDir(accountId);
+  if (!accountDir) return null;
+  const dir = path.join(accountDir, 'backgrounds');
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+function getStorePath(accountId = resolveAccountId()) {
+  const accountDir = getAccountDir(accountId);
+  if (accountDir) return path.join(accountDir, 'todos.json');
+  return getLegacyStorePath();
+}
+
+function getAccountPrefsPath(accountId = resolveAccountId()) {
+  const accountDir = getAccountDir(accountId);
+  if (!accountDir) return null;
+  return path.join(accountDir, 'prefs.json');
+}
+
+function normalizeAccountPrefs(raw) {
+  const parsed = raw && typeof raw === 'object' ? raw : {};
+  const footerText =
+    typeof parsed.footerText === 'string' && parsed.footerText.trim()
+      ? parsed.footerText.trim()
+      : DEFAULT_FOOTER_TEXT;
+  return {
+    footerText,
+    footerMarquee: parsed.footerMarquee === false ? false : true,
+    bgName: typeof parsed.bgName === 'string' && parsed.bgName ? parsed.bgName : '__default__',
+    filter: typeof parsed.filter === 'string' && parsed.filter ? parsed.filter : 'all',
+    lastRepeatReactivateDate:
+      typeof parsed.lastRepeatReactivateDate === 'string'
+        ? parsed.lastRepeatReactivateDate
+        : null,
+  };
+}
+
+function readAccountPrefs(accountId = resolveAccountId()) {
+  const file = getAccountPrefsPath(accountId);
+  if (!file || !fs.existsSync(file)) {
+    return normalizeAccountPrefs({});
+  }
+  try {
+    return normalizeAccountPrefs(JSON.parse(fs.readFileSync(file, 'utf8')));
+  } catch {
+    return normalizeAccountPrefs({});
+  }
+}
+
+function writeAccountPrefs(patch, accountId = resolveAccountId()) {
+  const file = getAccountPrefsPath(accountId);
+  if (!file) return normalizeAccountPrefs({});
+  const next = normalizeAccountPrefs({ ...readAccountPrefs(accountId), ...patch });
+  fs.writeFileSync(file, JSON.stringify(next, null, 2), 'utf8');
+  return next;
+}
+
+function maybeMigrateLegacyToAccount(accountId) {
+  const id = sanitizeAccountId(accountId);
+  if (!id) return false;
+  const flag = getLegacyMigratedFlagPath();
+  if (fs.existsSync(flag)) return false;
+
+  const accountDir = getAccountDir(id);
+  const destTodos = path.join(accountDir, 'todos.json');
+  if (fs.existsSync(destTodos)) {
+    fs.writeFileSync(flag, id, 'utf8');
+    return false;
+  }
+
+  const legacyTodos = getLegacyStorePath();
+  const legacySettings = getLegacySettingsPath();
+  let migrated = false;
+
+  if (fs.existsSync(legacyTodos)) {
+    try {
+      fs.copyFileSync(legacyTodos, destTodos);
+      migrated = true;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  if (fs.existsSync(legacySettings)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(legacySettings, 'utf8'));
+      writeAccountPrefs(
+        {
+          footerText: parsed.footerText,
+          footerMarquee: parsed.footerMarquee,
+          lastRepeatReactivateDate: parsed.lastRepeatReactivateDate,
+        },
+        id
+      );
+      migrated = true;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  if (migrated) {
+    fs.writeFileSync(flag, id, 'utf8');
+  }
+  return migrated;
+}
+
+function setActiveAccount(loginId) {
+  const id = sanitizeAccountId(loginId);
+  if (!id) {
+    activeAccountId = null;
+    return { ok: false, accountId: null };
+  }
+  maybeMigrateLegacyToAccount(id);
+  getAccountBackgroundsDir(id);
+  activeAccountId = id;
+  writeGlobalSettings({ lastAccountId: id });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    applyWindowsTaskbarIdentity(mainWindow);
+  }
+  return { ok: true, accountId: id };
+}
+
+function clearActiveAccount() {
+  activeAccountId = null;
+  return { ok: true };
+}
+
+function readStore(accountId = resolveAccountId()) {
+  const file = getStorePath(accountId);
   if (!fs.existsSync(file)) {
     return { todos: [] };
   }
@@ -410,8 +625,10 @@ function readStore() {
   }
 }
 
-function writeStore(data) {
-  fs.writeFileSync(getStorePath(), JSON.stringify(data, null, 2), 'utf8');
+function writeStore(data, accountId = resolveAccountId()) {
+  const file = getStorePath(accountId);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
 }
 
 function localDateKey(day) {
@@ -422,44 +639,50 @@ function localDateKey(day) {
   return `${y}-${m}-${dayNum}`;
 }
 
-function normalizeSettings(raw) {
-  const parsed = raw && typeof raw === 'object' ? raw : {};
-  const footerText =
-    typeof parsed.footerText === 'string' && parsed.footerText.trim()
-      ? parsed.footerText.trim()
-      : DEFAULT_FOOTER_TEXT;
+/** Combined view for callers that previously used a single settings file. */
+function readSettings() {
+  const global = readGlobalSettings();
+  const prefs = readAccountPrefs();
   return {
-    autoLaunch: parsed.autoLaunch === false ? false : true,
-    footerText,
-    footerMarquee: parsed.footerMarquee === false ? false : true,
-    chatUrl:
-      typeof parsed.chatUrl === 'string' && parsed.chatUrl.trim()
-        ? parsed.chatUrl.trim().replace(/\/$/, '')
-        : '',
-    lastRepeatReactivateDate:
-      typeof parsed.lastRepeatReactivateDate === 'string'
-        ? parsed.lastRepeatReactivateDate
-        : null,
+    autoLaunch: global.autoLaunch,
+    chatUrl: global.chatUrl,
+    footerText: prefs.footerText,
+    footerMarquee: prefs.footerMarquee,
+    lastRepeatReactivateDate: prefs.lastRepeatReactivateDate,
+    bgName: prefs.bgName,
+    filter: prefs.filter,
   };
 }
 
-function readSettings() {
-  const file = getSettingsPath();
-  if (!fs.existsSync(file)) {
-    return normalizeSettings({ autoLaunch: true });
-  }
-  try {
-    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return normalizeSettings(parsed);
-  } catch {
-    return normalizeSettings({ autoLaunch: true });
-  }
-}
-
 function writeSettings(settings) {
-  const next = normalizeSettings({ ...readSettings(), ...settings });
-  fs.writeFileSync(getSettingsPath(), JSON.stringify(next, null, 2), 'utf8');
-  return next;
+  const patch = settings && typeof settings === 'object' ? settings : {};
+  const globalPatch = {};
+  if (Object.prototype.hasOwnProperty.call(patch, 'autoLaunch')) {
+    globalPatch.autoLaunch = patch.autoLaunch;
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'chatUrl')) {
+    globalPatch.chatUrl = patch.chatUrl;
+  }
+  if (Object.keys(globalPatch).length) {
+    writeGlobalSettings(globalPatch);
+  }
+
+  const prefsPatch = {};
+  for (const key of [
+    'footerText',
+    'footerMarquee',
+    'bgName',
+    'filter',
+    'lastRepeatReactivateDate',
+  ]) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) {
+      prefsPatch[key] = patch[key];
+    }
+  }
+  if (Object.keys(prefsPatch).length) {
+    writeAccountPrefs(prefsPatch);
+  }
+  return readSettings();
 }
 
 function maybeReactivateRepeatingTodos() {
@@ -520,7 +743,7 @@ function applyAutoLaunch(enabled) {
   };
 }
 
-function getBackgroundsDir() {
+function getSharedBackgroundsDir() {
   const besideExe = path.join(getAppRootDir(), 'backgrounds');
   if (fs.existsSync(besideExe)) {
     return besideExe;
@@ -530,7 +753,6 @@ function getBackgroundsDir() {
   }
   const packaged = path.join(process.resourcesPath, 'backgrounds');
   if (fs.existsSync(packaged)) {
-    // Still prefer creating/using the folder next to the real portable exe.
     try {
       fs.mkdirSync(besideExe, { recursive: true });
       return besideExe;
@@ -544,6 +766,12 @@ function getBackgroundsDir() {
   } catch {
     return packaged;
   }
+}
+
+function getBackgroundsDir() {
+  const accountDir = getAccountBackgroundsDir();
+  if (accountDir) return accountDir;
+  return getSharedBackgroundsDir();
 }
 
 function listCustomBackgrounds() {
@@ -764,9 +992,12 @@ function startReminderLoop() {
 }
 
 app.whenReady().then(() => {
-  const settings = readSettings();
-  applyAutoLaunch(settings.autoLaunch !== false);
-  writeSettings(settings);
+  const global = readGlobalSettings();
+  if (global.lastAccountId) {
+    activeAccountId = global.lastAccountId;
+  }
+  applyAutoLaunch(global.autoLaunch !== false);
+  writeGlobalSettings(global);
 
   maybeReactivateRepeatingTodos();
   createWindow();
@@ -786,6 +1017,43 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit();
   }
+});
+
+ipcMain.handle('account:setActive', (_event, loginId) => {
+  return setActiveAccount(loginId);
+});
+
+ipcMain.handle('account:clear', () => {
+  return clearActiveAccount();
+});
+
+ipcMain.handle('account:getPrefs', () => {
+  const prefs = readAccountPrefs();
+  return {
+    accountId: resolveAccountId(),
+    bgName: prefs.bgName,
+    filter: prefs.filter,
+    footerText: prefs.footerText,
+    footerMarquee: prefs.footerMarquee !== false,
+  };
+});
+
+ipcMain.handle('account:setPrefs', (_event, payload) => {
+  const patch = {};
+  if (payload && typeof payload.bgName === 'string') patch.bgName = payload.bgName;
+  if (payload && typeof payload.filter === 'string') patch.filter = payload.filter;
+  if (payload && typeof payload.footerText === 'string') patch.footerText = payload.footerText;
+  if (payload && typeof payload.footerMarquee === 'boolean') {
+    patch.footerMarquee = payload.footerMarquee;
+  }
+  const prefs = writeAccountPrefs(patch);
+  return {
+    accountId: resolveAccountId(),
+    bgName: prefs.bgName,
+    filter: prefs.filter,
+    footerText: prefs.footerText,
+    footerMarquee: prefs.footerMarquee !== false,
+  };
 });
 
 ipcMain.handle('todos:get', () => {
@@ -846,22 +1114,17 @@ ipcMain.handle('brand:importLogo', async () => {
     return { ok: false, canceled: true };
   }
   const dir = ensureBackgroundsDir();
-  const root = getAppRootDir();
   const ext = path.extname(src).toLowerCase();
   const safeExt = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.svg'].includes(ext)
     ? ext
     : '.png';
   clearLogoFiles(dir);
-  clearLogoFiles(root);
   clearIconFiles(dir);
-  clearIconFiles(root);
   const dest = path.join(dir, `logo${safeExt}`);
   const iconDest = path.join(dir, `icon${safeExt === '.svg' ? '.png' : safeExt}`);
   fs.copyFileSync(src, dest);
   try {
-    if (safeExt === '.svg') {
-      // Window/taskbar icon needs raster; keep logo.svg and skip icon copy.
-    } else {
+    if (safeExt !== '.svg') {
       fs.copyFileSync(src, iconDest);
     }
   } catch {

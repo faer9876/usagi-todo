@@ -26,6 +26,7 @@ const FILTER_KEY = 'usagi-todo-filter';
 const FOOTER_TEXT_KEY = 'usagi-todo-footer-text';
 const FOOTER_MARQUEE_KEY = 'usagi-todo-footer-marquee';
 const REACTIVATE_DATE_KEY = 'usagi-todo-reactivate-date';
+const DATA_KEY = 'usagi-todo-data';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
 const DEFAULT_FOOTER_TEXT =
@@ -42,10 +43,52 @@ const PRESET_COLORS = [
   '#3A2F28',
 ];
 
+/** @type {string} */
+let accountScope = '';
 /** @type {Array<any>} */
 let todos = [];
-let filter = localStorage.getItem(FILTER_KEY) || 'all';
+let filter = 'all';
 let customBackgrounds = [];
+
+function scopedKey(base) {
+  return accountScope ? `${base}::${accountScope}` : base;
+}
+
+function readScoped(base, fallback = '') {
+  try {
+    return localStorage.getItem(scopedKey(base)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeScoped(base, value) {
+  try {
+    localStorage.setItem(scopedKey(base), value);
+  } catch {
+    /* ignore */
+  }
+}
+
+async function activateAccount(loginId) {
+  accountScope = String(loginId || '')
+    .trim()
+    .toLowerCase();
+  if (api?.setActiveAccount && accountScope) {
+    await api.setActiveAccount(accountScope);
+  }
+  if (api?.getAccountPrefs) {
+    try {
+      const prefs = await api.getAccountPrefs();
+      filter = prefs?.filter || 'all';
+      return prefs;
+    } catch {
+      /* fall through */
+    }
+  }
+  filter = readScoped(FILTER_KEY, 'all') || 'all';
+  return null;
+}
 
 const els = {
   form: document.getElementById('todoForm'),
@@ -453,7 +496,7 @@ async function persist() {
   if (api?.saveTodos) {
     await api.saveTodos(todos);
   } else {
-    localStorage.setItem('usagi-todo-data', JSON.stringify(todos));
+    writeScoped(DATA_KEY, JSON.stringify(todos));
   }
 }
 
@@ -462,7 +505,7 @@ async function loadTodos() {
     todos = (await api.getTodos()) || [];
   } else {
     try {
-      todos = JSON.parse(localStorage.getItem('usagi-todo-data') || '[]');
+      todos = JSON.parse(readScoped(DATA_KEY, '[]') || '[]');
     } catch {
       todos = [];
     }
@@ -690,9 +733,15 @@ async function saveEdit(event) {
 }
 
 function applyBackgroundByName(name) {
+  const saveBg = (value) => {
+    writeScoped(BG_KEY, value);
+    if (api?.setAccountPrefs) {
+      api.setAccountPrefs({ bgName: value }).catch(() => {});
+    }
+  };
   if (!name || name === DEFAULT_BG_NAME) {
     els.bgImage.src = DEFAULT_BG;
-    localStorage.setItem(BG_KEY, DEFAULT_BG_NAME);
+    saveBg(DEFAULT_BG_NAME);
     return;
   }
   const found = customBackgrounds.find(
@@ -700,11 +749,11 @@ function applyBackgroundByName(name) {
   );
   if (found) {
     els.bgImage.src = found.dataUrl;
-    localStorage.setItem(BG_KEY, found.name);
+    saveBg(found.name);
     return;
   }
   els.bgImage.src = DEFAULT_BG;
-  localStorage.setItem(BG_KEY, DEFAULT_BG_NAME);
+  saveBg(DEFAULT_BG_NAME);
 }
 
 function pickAutoBackgroundName() {
@@ -780,7 +829,7 @@ async function uploadLogo() {
 
 function renderBgOptions() {
   els.bgOptions.innerHTML = '';
-  const currentName = localStorage.getItem(BG_KEY) || DEFAULT_BG_NAME;
+  const currentName = readScoped(BG_KEY, DEFAULT_BG_NAME) || DEFAULT_BG_NAME;
   const options = [
     { name: DEFAULT_BG_NAME, label: '기본 우사기', dataUrl: DEFAULT_BG },
     ...customBackgrounds.map((b) => ({ ...b, label: b.name })),
@@ -817,7 +866,18 @@ async function initBackgrounds() {
   if (api?.listBackgrounds) {
     customBackgrounds = await api.listBackgrounds();
   }
-  const saved = localStorage.getItem(BG_KEY);
+  let saved = readScoped(BG_KEY, '');
+  if (api?.getAccountPrefs) {
+    try {
+      const prefs = await api.getAccountPrefs();
+      if (prefs?.bgName) {
+        saved = prefs.bgName;
+        writeScoped(BG_KEY, saved);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
   if (saved && saved !== DEFAULT_BG_NAME) {
     const exists = customBackgrounds.some(
       (b) => b.name.toLowerCase() === saved.toLowerCase()
@@ -834,7 +894,10 @@ function bindFilters() {
     btn.classList.toggle('active', btn.dataset.filter === filter);
     btn.addEventListener('click', () => {
       filter = btn.dataset.filter;
-      localStorage.setItem(FILTER_KEY, filter);
+      writeScoped(FILTER_KEY, filter);
+      if (api?.setAccountPrefs) {
+        api.setAccountPrefs({ filter }).catch(() => {});
+      }
       document.querySelectorAll('.filter-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.filter === filter);
       });
@@ -951,8 +1014,8 @@ async function loadFooterSettings() {
     }
   }
   return {
-    footerText: localStorage.getItem(FOOTER_TEXT_KEY) || DEFAULT_FOOTER_TEXT,
-    footerMarquee: localStorage.getItem(FOOTER_MARQUEE_KEY) !== '0',
+    footerText: readScoped(FOOTER_TEXT_KEY, DEFAULT_FOOTER_TEXT) || DEFAULT_FOOTER_TEXT,
+    footerMarquee: readScoped(FOOTER_MARQUEE_KEY, '1') !== '0',
   };
 }
 
@@ -977,8 +1040,8 @@ async function saveFooterSettings(partial) {
     }
   }
 
-  localStorage.setItem(FOOTER_TEXT_KEY, next.footerText || DEFAULT_FOOTER_TEXT);
-  localStorage.setItem(FOOTER_MARQUEE_KEY, next.footerMarquee === false ? '0' : '1');
+  writeScoped(FOOTER_TEXT_KEY, next.footerText || DEFAULT_FOOTER_TEXT);
+  writeScoped(FOOTER_MARQUEE_KEY, next.footerMarquee === false ? '0' : '1');
   applyFooterSettings(next);
   return next;
 }
@@ -1012,9 +1075,9 @@ async function applyRepeatReactivation() {
     return;
   }
   const todayKey = localDateKey(now);
-  if (localStorage.getItem(REACTIVATE_DATE_KEY) === todayKey) return;
+  if (readScoped(REACTIVATE_DATE_KEY) === todayKey) return;
   const result = reactivateCompletedRepeating(todos, now);
-  localStorage.setItem(REACTIVATE_DATE_KEY, todayKey);
+  writeScoped(REACTIVATE_DATE_KEY, todayKey);
   if (!result.changed) return;
   todos = result.list;
   await persist();
@@ -1081,12 +1144,21 @@ async function init() {
     onLoggedIn: async (data) => {
       session = data;
       try {
+        await activateAccount(data?.user?.login_id);
+      } catch (err) {
+        console.error('[account]', err);
+      }
+      try {
         await chat.bootstrapFromSession();
       } catch (err) {
         console.error('[chat bootstrap]', err);
       }
     },
   });
+
+  if (!accountScope && session?.user?.login_id) {
+    await activateAccount(session.user.login_id);
+  }
 
   els.list.addEventListener('dragstart', (event) => event.preventDefault());
   bindFilters();
@@ -1167,6 +1239,11 @@ async function init() {
   });
   document.getElementById('appLogoutBtn')?.addEventListener('click', async () => {
     chat.stop?.();
+    try {
+      await api?.clearActiveAccount?.();
+    } catch {
+      /* ignore */
+    }
     await appLogout();
   });
 

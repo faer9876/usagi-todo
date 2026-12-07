@@ -502,10 +502,11 @@ export async function requireAppLogin({ onLoggedIn } = {}) {
   function formatLoginError(err) {
     const msg = String(err?.message || '');
     if (err?.status === 401 || /invalid credentials/i.test(msg)) {
-      return '아이디 또는 비밀번호가 올바르지 않아요.';
+      return '아이디 또는 비밀번호가 올바르지 않아요.\n아이디와 비밀번호를 칸에 나눠 입력해 주세요.';
     }
-    if (!err?.status || /채팅 서버 연결 실패|fetch failed|Failed to fetch|network/i.test(msg)) {
-      return `서버에 연결하지 못했어요.\n${getChatBaseUrl()}\n최신 버전으로 업데이트한 뒤 다시 시도해 주세요.`;
+    if (!err?.status || /채팅 서버 연결 실패|fetch failed|Failed to fetch|network|timeout|ENOTFOUND|ECONNREFUSED/i.test(msg)) {
+      const detail = msg && msg !== '채팅 서버 연결 실패' ? `\n(${msg})` : '';
+      return `서버에 연결하지 못했어요.\n${getChatBaseUrl()}${detail}`;
     }
     return msg || '로그인 실패';
   }

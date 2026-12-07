@@ -1,8 +1,14 @@
-const { app, BrowserWindow, ipcMain, Notification, nativeImage, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, Notification, nativeImage, shell, dialog, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const dns = require('dns');
 const { spawn } = require('child_process');
+try {
+  dns.setDefaultResultOrder('ipv4first');
+} catch {
+  /* ignore older node */
+}
 const {
   normalizeRepeat,
   nextRemindAt,
@@ -1355,26 +1361,99 @@ function getChatBaseUrl() {
   return normalized;
 }
 
-async function chatFetch(pathName, { method = 'GET', token, jsonBody, formData } = {}) {
+function chatFetch(pathName, { method = 'GET', token, jsonBody, formData } = {}) {
   const base = getChatBaseUrl();
-  const headers = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
-  let body;
+  const url = `${base}${pathName}`;
+
+  // Multipart uploads stay on Node fetch; JSON/API uses Electron net (Chromium TLS/proxy).
   if (formData) {
-    body = formData;
-  } else if (jsonBody != null && method !== 'GET' && method !== 'HEAD') {
-    headers['Content-Type'] = 'application/json';
-    body = String(jsonBody);
+    return (async () => {
+      const headers = { Accept: 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
+      const res = await fetch(url, { method, headers, body: formData });
+      const text = await res.text();
+      let data = {};
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { raw: text };
+      }
+      return { res, data, base };
+    })();
   }
-  const res = await fetch(`${base}${pathName}`, { method, headers, body });
-  const text = await res.text();
-  let data = {};
-  try {
-    data = text ? JSON.parse(text) : {};
-  } catch {
-    data = { raw: text };
-  }
-  return { res, data, base };
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let req = null;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(value);
+    };
+
+    const timer = setTimeout(() => {
+      try {
+        req?.abort();
+      } catch {
+        /* ignore */
+      }
+      finish(new Error('timeout 20s'));
+    }, 20000);
+
+    try {
+      req = net.request({ url, method });
+    } catch (err) {
+      finish(err);
+      return;
+    }
+
+    req.setHeader('Accept', 'application/json');
+    req.setHeader('User-Agent', 'UsagiTodo-Electron');
+    if (token) req.setHeader('Authorization', `Bearer ${token}`);
+
+    let body;
+    if (jsonBody != null && method !== 'GET' && method !== 'HEAD') {
+      req.setHeader('Content-Type', 'application/json');
+      body = String(jsonBody);
+    }
+
+    const chunks = [];
+    req.on('response', (response) => {
+      response.on('data', (chunk) => {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      });
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let data = {};
+        try {
+          data = text ? JSON.parse(text) : {};
+        } catch {
+          data = { raw: text };
+        }
+        const status = Number(response.statusCode) || 0;
+        finish(null, {
+          res: {
+            ok: status >= 200 && status < 300,
+            status,
+          },
+          data,
+          base,
+        });
+      });
+      response.on('error', (err) => finish(err));
+    });
+    req.on('error', (err) => finish(err));
+    req.on('abort', () => finish(new Error('request aborted')));
+
+    try {
+      if (body) req.write(body);
+      req.end();
+    } catch (err) {
+      finish(err);
+    }
+  });
 }
 
 ipcMain.handle('chat:request', async (_event, payload) => {

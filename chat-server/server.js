@@ -607,7 +607,9 @@ app.post('/messages/read', requireAuth, (req, res) => {
 });
 
 app.get('/stickers', requireAuth, (req, res) => {
-  const rows = db.prepare('select * from stickers order by created_at asc').all();
+  const rows = db
+    .prepare('select * from stickers where owner_id = ? order by created_at asc')
+    .all(req.user.id);
   res.json({ stickers: rows.map((row) => publicSticker(row, req)) });
 });
 
@@ -634,9 +636,30 @@ app.post('/stickers', requireAuth, (req, res) => {
        values (@id, @owner_id, @label, @storage_path, @created_at)`
     ).run(row);
     const sticker = publicSticker(row, req);
-    broadcast('sticker.new', { sticker });
+    broadcast('sticker.new', { sticker }, [req.user.id]);
     res.status(201).json({ sticker });
   });
+});
+
+app.delete('/stickers/:id', requireAuth, (req, res) => {
+  const id = String(req.params.id || '');
+  const row = db.prepare('select * from stickers where id = ?').get(id);
+  if (!row) {
+    res.status(404).json({ error: 'sticker not found' });
+    return;
+  }
+  if (row.owner_id !== req.user.id && !req.user.is_admin) {
+    res.status(403).json({ error: 'forbidden' });
+    return;
+  }
+  db.prepare('delete from stickers where id = ?').run(id);
+  try {
+    fs.unlinkSync(path.join(STICKER_DIR, row.storage_path));
+  } catch {
+    /* file may already be gone */
+  }
+  broadcast('sticker.deleted', { id }, [row.owner_id]);
+  res.json({ ok: true, id });
 });
 
 app.post('/media', requireAuth, (req, res) => {

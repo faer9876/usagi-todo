@@ -216,6 +216,10 @@ export async function listStickers() {
   return request('/stickers');
 }
 
+export async function deleteSticker(stickerId) {
+  return request(`/stickers/${encodeURIComponent(stickerId)}`, { method: 'DELETE' });
+}
+
 export async function uploadSticker(file, label) {
   if (bridge?.chatUploadSticker) {
     const buf = await file.arrayBuffer();

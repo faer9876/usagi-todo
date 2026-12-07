@@ -1040,6 +1040,17 @@ body.is-dragging * {
   background: #ffe08a;
 }
 
+.chat-bubble.is-sticker {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  max-width: min(160px, 80%);
+}
+
+.chat-bubble.is-sticker.mine {
+  background: transparent;
+}
+
 .chat-bubble time {
   display: block;
   margin-top: 4px;
@@ -1047,11 +1058,18 @@ body.is-dragging * {
   color: var(--muted);
 }
 
+.chat-bubble.is-sticker time {
+  margin-top: 2px;
+  padding: 0 2px;
+}
+
 .chat-sticker-img {
-  width: 96px;
-  height: 96px;
+  width: 140px;
+  height: auto;
+  max-height: 140px;
   object-fit: contain;
   display: block;
+  background: transparent;
 }
 
 .chat-compose-dock {
@@ -1158,10 +1176,12 @@ body.is-dragging * {
   border: 1px solid var(--line);
   border-radius: 12px;
   background: #fff;
-  padding: 6px;
+  padding: 0;
   cursor: pointer;
   display: grid;
   place-items: center;
+  position: relative;
+  overflow: hidden;
 }
 
 .chat-sticker-add {
@@ -1171,6 +1191,7 @@ body.is-dragging * {
   line-height: 1.2;
   text-align: center;
   border-style: dashed;
+  padding: 6px;
 }
 
 .chat-sticker-add:hover,
@@ -1179,10 +1200,48 @@ body.is-dragging * {
   background: #fff8e4;
 }
 
+.chat-sticker-send {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  width: 100%;
+  height: 100%;
+  padding: 6px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
 .chat-sticker-item img {
   width: 100%;
   height: 100%;
   object-fit: contain;
+  display: block;
+}
+
+.chat-sticker-del {
+  appearance: none;
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(40, 30, 20, 0.72);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  display: none;
+  place-items: center;
+  z-index: 1;
+}
+
+.chat-sticker-item:hover .chat-sticker-del,
+.chat-sticker-item:focus-within .chat-sticker-del {
+  display: grid;
 }
 
 .app-login-gate {

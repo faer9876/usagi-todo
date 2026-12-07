@@ -8,6 +8,7 @@ import {
   sendMessage,
   markRead,
   listStickers,
+  deleteSticker,
   uploadSticker,
   uploadMedia,
   createUser,
@@ -227,6 +228,7 @@ export function initChatUi({
     li.dataset.id = msg.id;
 
     if (msg.kind === 'sticker' && msg.sticker?.url) {
+      li.classList.add('is-sticker');
       const img = document.createElement('img');
       img.src = resolveMediaUrl(msg.sticker.url);
       img.alt = msg.sticker.label || 'sticker';
@@ -308,6 +310,33 @@ export function initChatUi({
     onUsersUpdated?.(users);
   }
 
+  function stickerCacheKey() {
+    const id = sessionMe()?.id || me?.id || '';
+    return id ? `usagi-stickers:${id}` : '';
+  }
+
+  function readStickerCache() {
+    const key = stickerCacheKey();
+    if (!key) return [];
+    try {
+      const raw = localStorage.getItem(key);
+      const list = raw ? JSON.parse(raw) : [];
+      return Array.isArray(list) ? list : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function writeStickerCache(list) {
+    const key = stickerCacheKey();
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(list || []));
+    } catch {
+      /* ignore */
+    }
+  }
+
   function renderStickers() {
     if (!els.stickerList) return;
     els.stickerList.innerHTML = '';
@@ -321,9 +350,12 @@ export function initChatUi({
     els.stickerList.appendChild(add);
 
     for (const sticker of stickers) {
+      const wrap = document.createElement('div');
+      wrap.className = 'chat-sticker-item';
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'chat-sticker-item';
+      btn.className = 'chat-sticker-send';
+      btn.title = sticker.label || '이모티콘 전송';
       const img = document.createElement('img');
       img.src = resolveMediaUrl(sticker.url);
       img.alt = sticker.label || 'sticker';
@@ -344,13 +376,41 @@ export function initChatUi({
           alert(err.message || '전송 실패');
         }
       });
-      els.stickerList.appendChild(btn);
+
+      const del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'chat-sticker-del';
+      del.title = '이모티콘 삭제';
+      del.setAttribute('aria-label', '이모티콘 삭제');
+      del.textContent = '×';
+      del.addEventListener('click', async (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        try {
+          await deleteSticker(sticker.id);
+          stickers = stickers.filter((s) => s.id !== sticker.id);
+          writeStickerCache(stickers);
+          renderStickers();
+        } catch (err) {
+          alert(err.message || '삭제 실패');
+        }
+      });
+
+      wrap.append(btn, del);
+      els.stickerList.appendChild(wrap);
     }
   }
 
   async function refreshStickers() {
-    const data = await listStickers();
-    stickers = data.stickers || [];
+    try {
+      const data = await listStickers();
+      stickers = data.stickers || [];
+      writeStickerCache(stickers);
+    } catch (err) {
+      const cached = readStickerCache();
+      if (cached.length) stickers = cached;
+      else throw err;
+    }
     renderStickers();
     return stickers;
   }
@@ -484,6 +544,13 @@ export function initChatUi({
     unreadByPeer.clear();
     updateUnreadBadge();
     showUsers();
+    stickers = readStickerCache();
+    if (stickers.length) renderStickers();
+    try {
+      await refreshStickers();
+    } catch (err) {
+      console.error('[chat stickers]', err);
+    }
     try {
       await syncUnreadFromInbox({ bumpCursor: true });
     } catch (err) {
@@ -602,6 +669,7 @@ export function initChatUi({
       const uploaded = data?.sticker;
       if (uploaded?.id) {
         stickers = stickers.filter((s) => s.id !== uploaded.id).concat(uploaded);
+        writeStickerCache(stickers);
         renderStickers();
       }
       try {

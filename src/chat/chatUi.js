@@ -100,13 +100,9 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
   function updateUnreadBadge() {
     const people = unreadPeopleCount();
     if (els.unreadBadge) {
-      if (people > 0) {
-        els.unreadBadge.hidden = false;
-        els.unreadBadge.textContent = String(people > 99 ? '99+' : people);
-      } else {
-        els.unreadBadge.hidden = true;
-        els.unreadBadge.textContent = '0';
-      }
+      els.unreadBadge.textContent = String(people > 99 ? '99+' : people);
+      els.unreadBadge.classList.toggle('is-on', people > 0);
+      els.unreadBadge.setAttribute('aria-hidden', people > 0 ? 'false' : 'true');
     }
     els.openBtn?.setAttribute('aria-label', people > 0 ? `채팅 안읽음 ${people}` : '채팅');
   }
@@ -123,6 +119,14 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     if (!peerId) return;
     if (!unreadByPeer.has(peerId)) return;
     unreadByPeer.delete(peerId);
+    updateUnreadBadge();
+  }
+
+  function applyUnreadMap(nextMap) {
+    unreadByPeer.clear();
+    for (const [peerId, count] of nextMap.entries()) {
+      if (count > 0) unreadByPeer.set(peerId, count);
+    }
     updateUnreadBadge();
   }
 
@@ -367,27 +371,24 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     return lastAt;
   }
 
-  async function hydrateUnreadFromInbox() {
-    try {
-      const inbox = await listInbox();
-      for (const msg of inbox.messages || []) {
-        if (!msg?.id || !msg.sender_id) continue;
-        bumpInboxCursor(msg.created_at);
-        if (seenMsgIds.has(msg.id)) continue;
-        seenMsgIds.add(msg.id);
-        if (msg.sender_id === sessionMe()?.id) continue;
-        if (isViewingPeer(msg.sender_id)) {
-          clearPeerUnread(msg.sender_id);
-          markRead(msg.sender_id).catch(() => {});
-          continue;
-        }
-        markPeerUnread(msg.sender_id, 1);
+  async function syncUnreadFromInbox({ bumpCursor = true } = {}) {
+    const inbox = await listInbox();
+    const next = new Map();
+    const myId = sessionMe()?.id;
+    for (const msg of inbox.messages || []) {
+      if (!msg?.id || !msg.sender_id) continue;
+      if (bumpCursor) bumpInboxCursor(msg.created_at);
+      seenMsgIds.add(msg.id);
+      if (myId && msg.sender_id === myId) continue;
+      if (isViewingPeer(msg.sender_id)) {
+        markRead(msg.sender_id).catch(() => {});
+        continue;
       }
-      renderUsers();
-      updateUnreadBadge();
-    } catch {
-      /* ignore */
+      next.set(msg.sender_id, (next.get(msg.sender_id) || 0) + 1);
     }
+    applyUnreadMap(next);
+    renderUsers();
+    return inbox;
   }
 
   function stopPolling() {
@@ -422,7 +423,6 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
         const hb = await heartbeat();
         if (hb?.users) {
           users = hb.users;
-          renderUsers();
           if (peer) {
             const fresh = users.find((u) => u.id === peer.id);
             if (fresh) {
@@ -443,6 +443,8 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
             handleIncomingMessage(msg);
           }
         }
+
+        await syncUnreadFromInbox({ bumpCursor: false });
       } catch {
         /* ignore */
       }
@@ -454,6 +456,10 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     showRoom();
     lastCreated = await loadHistory();
     await refreshStickers().catch(() => {});
+    requestAnimationFrame(() => {
+      resizeChatInput();
+      els.input?.focus();
+    });
   }
 
   async function bootstrapFromSession() {
@@ -466,7 +472,11 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     unreadByPeer.clear();
     updateUnreadBadge();
     showUsers();
-    await hydrateUnreadFromInbox();
+    try {
+      await syncUnreadFromInbox({ bumpCursor: true });
+    } catch (err) {
+      console.error('[chat unread]', err);
+    }
     if (!lastInboxAt) lastInboxAt = new Date().toISOString();
     startPolling();
   }
@@ -517,7 +527,8 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
   function resizeChatInput() {
     if (!els.input) return;
     els.input.style.height = 'auto';
-    const next = Math.min(180, Math.max(84, els.input.scrollHeight));
+    const measured = els.input.scrollHeight || 72;
+    const next = Math.min(160, Math.max(72, measured));
     els.input.style.height = `${next}px`;
   }
 
@@ -568,8 +579,17 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     const file = els.stickerUpload.files?.[0];
     if (!file) return;
     try {
-      await uploadSticker(file, file.name.replace(/\.[^.]+$/, ''));
-      await refreshStickers();
+      const data = await uploadSticker(file, file.name.replace(/\.[^.]+$/, ''));
+      const uploaded = data?.sticker;
+      if (uploaded?.id) {
+        stickers = stickers.filter((s) => s.id !== uploaded.id).concat(uploaded);
+        renderStickers();
+      }
+      try {
+        await refreshStickers();
+      } catch {
+        /* keep locally appended sticker if list refresh fails */
+      }
       els.stickerPanel?.classList.add('open');
       els.stickerBtn?.classList.add('is-active');
     } catch (err) {

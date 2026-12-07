@@ -1379,7 +1379,13 @@ function normalizeChatBaseUrl(raw) {
     const u = new URL(withProto);
     if (isPrivateOrLocalHost(u.hostname)) return DEFAULT_CHAT_URL;
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return DEFAULT_CHAT_URL;
-    return `${u.origin}${u.pathname}`.replace(/\/$/, '');
+    let pathname = u.pathname.replace(/\/$/, '') || '';
+    // Public host without /usagi-chat would 404 on /stickers, /messages, etc.
+    if (u.hostname === 'ybkim.anymate.co.kr' && pathname !== '/usagi-chat') {
+      pathname = '/usagi-chat';
+    }
+    if (!pathname) return DEFAULT_CHAT_URL;
+    return `${u.origin}${pathname}`;
   } catch {
     return DEFAULT_CHAT_URL;
   }

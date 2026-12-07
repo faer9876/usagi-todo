@@ -1311,16 +1311,48 @@ ipcMain.handle('app:setFooterSettings', (_event, payload) => {
   };
 });
 
+const DEFAULT_CHAT_URL = 'https://ybkim.anymate.co.kr/usagi-chat';
+
+function isPrivateOrLocalHost(hostname) {
+  const host = String(hostname || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '');
+  if (!host) return true;
+  if (host === 'localhost' || host === '::1' || host.endsWith('.local')) return true;
+  if (host === '0.0.0.0' || host === '127.0.0.1') return true;
+  if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  return false;
+}
+
+function normalizeChatBaseUrl(raw) {
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value) return DEFAULT_CHAT_URL;
+  try {
+    const withProto = /^https?:\/\//i.test(value) ? value : `https://${value}`;
+    const u = new URL(withProto);
+    if (isPrivateOrLocalHost(u.hostname)) return DEFAULT_CHAT_URL;
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return DEFAULT_CHAT_URL;
+    return `${u.origin}${u.pathname}`.replace(/\/$/, '');
+  } catch {
+    return DEFAULT_CHAT_URL;
+  }
+}
+
 function getChatBaseUrl() {
   const settings = readSettings();
   const fromSettings =
     settings && typeof settings.chatUrl === 'string' ? settings.chatUrl.trim() : '';
   const fromEnv =
     typeof process.env.USAGI_CHAT_URL === 'string' ? process.env.USAGI_CHAT_URL.trim() : '';
-  return (fromSettings || fromEnv || 'https://ybkim.anymate.co.kr/usagi-chat').replace(
-    /\/$/,
-    ''
-  );
+  const normalized = normalizeChatBaseUrl(fromSettings || fromEnv || DEFAULT_CHAT_URL);
+  // Drop persisted LAN URLs so remote installs keep working after update.
+  if (fromSettings && normalizeChatBaseUrl(fromSettings) !== fromSettings.replace(/\/$/, '')) {
+    writeGlobalSettings({ chatUrl: normalized });
+  }
+  return normalized;
 }
 
 async function chatFetch(pathName, { method = 'GET', token, jsonBody, formData } = {}) {

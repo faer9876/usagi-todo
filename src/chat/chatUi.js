@@ -492,6 +492,23 @@ export async function requireAppLogin({ onLoggedIn } = {}) {
     setAutoLoginEnabled,
     getRememberedLoginId,
   } = await import('./api.js');
+  const { getChatBaseUrl } = await import('./config.js');
+
+  const serverHint = document.getElementById('appLoginServerHint');
+  if (serverHint) {
+    serverHint.textContent = `서버 ${getChatBaseUrl()}`;
+  }
+
+  function formatLoginError(err) {
+    const msg = String(err?.message || '');
+    if (err?.status === 401 || /invalid credentials/i.test(msg)) {
+      return '아이디 또는 비밀번호가 올바르지 않아요.';
+    }
+    if (!err?.status || /채팅 서버 연결 실패|fetch failed|Failed to fetch|network/i.test(msg)) {
+      return `서버에 연결하지 못했어요.\n${getChatBaseUrl()}\n최신 버전으로 업데이트한 뒤 다시 시도해 주세요.`;
+    }
+    return msg || '로그인 실패';
+  }
 
   async function enter(data) {
     if (userLabel) userLabel.textContent = data.user?.login_id || '';
@@ -532,7 +549,7 @@ export async function requireAppLogin({ onLoggedIn } = {}) {
         await enter(data);
         resolve(data);
       } catch (err) {
-        if (errEl) errEl.textContent = err.message || '로그인 실패';
+        if (errEl) errEl.textContent = formatLoginError(err);
       } finally {
         if (btn) btn.disabled = false;
       }

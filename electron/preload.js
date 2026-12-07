@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('usagiTodo', {
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
   getAutoLaunch: () => ipcRenderer.invoke('app:getAutoLaunch'),
   setAutoLaunch: (enabled) => ipcRenderer.invoke('app:setAutoLaunch', enabled),
+  getFooterSettings: () => ipcRenderer.invoke('app:getFooterSettings'),
+  setFooterSettings: (payload) => ipcRenderer.invoke('app:setFooterSettings', payload),
   checkUpdate: () => ipcRenderer.invoke('app:checkUpdate'),
   openUpdate: (url) => ipcRenderer.invoke('app:openUpdate', url),
   installUpdate: () => ipcRenderer.invoke('app:installUpdate'),

@@ -7,10 +7,13 @@ const {
   normalizeRepeat,
   nextRemindAt,
   isRepeatEnabled,
+  reactivateCompletedRepeating,
 } = require('./recurrence');
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 const UPDATE_REPO = 'faer9876/usagi-todo';
 const APP_USER_MODEL_ID = 'com.anymate.usagitodo';
+const DEFAULT_FOOTER_TEXT =
+  '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 let mainWindow = null;
 let reminderTimer = null;
 
@@ -373,23 +376,72 @@ function writeStore(data) {
   fs.writeFileSync(getStorePath(), JSON.stringify(data, null, 2), 'utf8');
 }
 
+function localDateKey(day) {
+  const d = day instanceof Date ? day : new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const dayNum = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${dayNum}`;
+}
+
+function normalizeSettings(raw) {
+  const parsed = raw && typeof raw === 'object' ? raw : {};
+  const footerText =
+    typeof parsed.footerText === 'string' && parsed.footerText.trim()
+      ? parsed.footerText.trim()
+      : DEFAULT_FOOTER_TEXT;
+  return {
+    autoLaunch: parsed.autoLaunch === false ? false : true,
+    footerText,
+    footerMarquee: parsed.footerMarquee === false ? false : true,
+    lastRepeatReactivateDate:
+      typeof parsed.lastRepeatReactivateDate === 'string'
+        ? parsed.lastRepeatReactivateDate
+        : null,
+  };
+}
+
 function readSettings() {
   const file = getSettingsPath();
   if (!fs.existsSync(file)) {
-    return { autoLaunch: true };
+    return normalizeSettings({ autoLaunch: true });
   }
   try {
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'));
-    return {
-      autoLaunch: parsed && parsed.autoLaunch === false ? false : true,
-    };
+    return normalizeSettings(parsed);
   } catch {
-    return { autoLaunch: true };
+    return normalizeSettings({ autoLaunch: true });
   }
 }
 
 function writeSettings(settings) {
-  fs.writeFileSync(getSettingsPath(), JSON.stringify(settings, null, 2), 'utf8');
+  const next = normalizeSettings({ ...readSettings(), ...settings });
+  fs.writeFileSync(getSettingsPath(), JSON.stringify(next, null, 2), 'utf8');
+  return next;
+}
+
+function maybeReactivateRepeatingTodos() {
+  const now = new Date();
+  if (now.getHours() < 8) {
+    return false;
+  }
+  const todayKey = localDateKey(now);
+  const settings = readSettings();
+  if (settings.lastRepeatReactivateDate === todayKey) {
+    return false;
+  }
+
+  const store = readStore();
+  const result = reactivateCompletedRepeating(store.todos || [], now);
+  writeSettings({ lastRepeatReactivateDate: todayKey });
+  if (!result.changed) {
+    return false;
+  }
+  writeStore({ todos: result.list });
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('todos:changed', result.list);
+  }
+  return true;
 }
 
 function getLaunchExePath() {
@@ -661,8 +713,10 @@ function startReminderLoop() {
   if (reminderTimer) {
     clearInterval(reminderTimer);
   }
+  maybeReactivateRepeatingTodos();
   checkReminders();
   reminderTimer = setInterval(() => {
+    maybeReactivateRepeatingTodos();
     checkReminders();
   }, 30 * 1000);
 }
@@ -670,10 +724,9 @@ function startReminderLoop() {
 app.whenReady().then(() => {
   const settings = readSettings();
   applyAutoLaunch(settings.autoLaunch !== false);
-  if (settings.autoLaunch === undefined) {
-    writeSettings({ autoLaunch: true });
-  }
+  writeSettings(settings);
 
+  maybeReactivateRepeatingTodos();
   createWindow();
   startReminderLoop();
 
@@ -911,9 +964,31 @@ ipcMain.handle('app:getAutoLaunch', () => {
 });
 
 ipcMain.handle('app:setAutoLaunch', (_event, enabled) => {
-  const next = { autoLaunch: Boolean(enabled) };
-  writeSettings(next);
+  const next = writeSettings({ autoLaunch: Boolean(enabled) });
   return applyAutoLaunch(next.autoLaunch);
+});
+
+ipcMain.handle('app:getFooterSettings', () => {
+  const settings = readSettings();
+  return {
+    footerText: settings.footerText,
+    footerMarquee: settings.footerMarquee !== false,
+  };
+});
+
+ipcMain.handle('app:setFooterSettings', (_event, payload) => {
+  const patch = {};
+  if (payload && typeof payload.footerText === 'string') {
+    patch.footerText = payload.footerText;
+  }
+  if (payload && typeof payload.footerMarquee === 'boolean') {
+    patch.footerMarquee = payload.footerMarquee;
+  }
+  const next = writeSettings(patch);
+  return {
+    footerText: next.footerText,
+    footerMarquee: next.footerMarquee !== false,
+  };
 });
 
 ipcMain.handle('app:checkUpdate', async () => {

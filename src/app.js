@@ -5,6 +5,7 @@ import {
   ensureFutureRemindAt,
   formatRepeatLabel,
   isRepeatEnabled,
+  reactivateCompletedRepeating,
 } from './recurrence.js';
 import {
   compareByCategory,
@@ -20,8 +21,13 @@ const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
 const BG_KEY = 'usagi-todo-bg-name';
 const FILTER_KEY = 'usagi-todo-filter';
+const FOOTER_TEXT_KEY = 'usagi-todo-footer-text';
+const FOOTER_MARQUEE_KEY = 'usagi-todo-footer-marquee';
+const REACTIVATE_DATE_KEY = 'usagi-todo-reactivate-date';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
+const DEFAULT_FOOTER_TEXT =
+  '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
   '#F0C94A',
   '#FF8FAB',
@@ -78,6 +84,10 @@ const els = {
   updateBtn: document.getElementById('updateBtn'),
   updateBanner: document.getElementById('updateBanner'),
   autoLaunchToggle: document.getElementById('autoLaunchToggle'),
+  footerTextInput: document.getElementById('footerTextInput'),
+  footerMarqueeToggle: document.getElementById('footerMarqueeToggle'),
+  appFooter: document.getElementById('appFooter'),
+  footerTrack: document.getElementById('footerTrack'),
   settingsDialog: document.getElementById('settingsDialog'),
   settingsOpenBtn: document.getElementById('settingsOpenBtn'),
   settingsCloseBtn: document.getElementById('settingsCloseBtn'),
@@ -901,6 +911,113 @@ async function initAutoLaunch() {
   });
 }
 
+function localDateKey(day = new Date()) {
+  const y = day.getFullYear();
+  const m = String(day.getMonth() + 1).padStart(2, '0');
+  const d = String(day.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function applyFooterSettings({ footerText, footerMarquee }) {
+  const text =
+    typeof footerText === 'string' && footerText.trim()
+      ? footerText.trim()
+      : DEFAULT_FOOTER_TEXT;
+  const marquee = footerMarquee !== false;
+
+  if (els.footerTextInput) els.footerTextInput.value = text;
+  if (els.footerMarqueeToggle) els.footerMarqueeToggle.checked = marquee;
+
+  if (els.appFooter) {
+    els.appFooter.classList.toggle('marquee', marquee);
+  }
+  if (els.footerTrack) {
+    const spans = els.footerTrack.querySelectorAll('span');
+    spans.forEach((span, index) => {
+      span.textContent = text;
+      if (!marquee && index > 0) span.textContent = '';
+    });
+  }
+}
+
+async function loadFooterSettings() {
+  if (api?.getFooterSettings) {
+    try {
+      return await api.getFooterSettings();
+    } catch {
+      /* fall through */
+    }
+  }
+  return {
+    footerText: localStorage.getItem(FOOTER_TEXT_KEY) || DEFAULT_FOOTER_TEXT,
+    footerMarquee: localStorage.getItem(FOOTER_MARQUEE_KEY) !== '0',
+  };
+}
+
+async function saveFooterSettings(partial) {
+  const current = await loadFooterSettings();
+  const next = {
+    footerText:
+      typeof partial.footerText === 'string' ? partial.footerText : current.footerText,
+    footerMarquee:
+      typeof partial.footerMarquee === 'boolean'
+        ? partial.footerMarquee
+        : current.footerMarquee,
+  };
+
+  if (api?.setFooterSettings) {
+    try {
+      const saved = await api.setFooterSettings(next);
+      applyFooterSettings(saved);
+      return saved;
+    } catch {
+      /* fall through */
+    }
+  }
+
+  localStorage.setItem(FOOTER_TEXT_KEY, next.footerText || DEFAULT_FOOTER_TEXT);
+  localStorage.setItem(FOOTER_MARQUEE_KEY, next.footerMarquee === false ? '0' : '1');
+  applyFooterSettings(next);
+  return next;
+}
+
+async function initFooterSettings() {
+  const settings = await loadFooterSettings();
+  applyFooterSettings(settings);
+
+  let textTimer = null;
+  els.footerTextInput?.addEventListener('input', () => {
+    clearTimeout(textTimer);
+    textTimer = setTimeout(() => {
+      saveFooterSettings({ footerText: els.footerTextInput.value });
+    }, 250);
+  });
+  els.footerTextInput?.addEventListener('change', () => {
+    clearTimeout(textTimer);
+    saveFooterSettings({ footerText: els.footerTextInput.value });
+  });
+  els.footerMarqueeToggle?.addEventListener('change', () => {
+    saveFooterSettings({ footerMarquee: Boolean(els.footerMarqueeToggle.checked) });
+  });
+}
+
+async function applyRepeatReactivation() {
+  // Electron main handles the 08:00 daily pass; this covers browser/dev and late loads.
+  const now = new Date();
+  if (now.getHours() < 8) return;
+  if (api?.getFooterSettings) {
+    // Main process owns store persistence when Electron API is present.
+    return;
+  }
+  const todayKey = localDateKey(now);
+  if (localStorage.getItem(REACTIVATE_DATE_KEY) === todayKey) return;
+  const result = reactivateCompletedRepeating(todos, now);
+  localStorage.setItem(REACTIVATE_DATE_KEY, todayKey);
+  if (!result.changed) return;
+  todos = result.list;
+  await persist();
+}
+
 async function initUpdateCheck() {
   if (!api?.getVersion || !api?.checkUpdate) {
     return;
@@ -963,8 +1080,10 @@ async function init() {
   if (!hadOrders) {
     reindexByCategory(todos);
   }
+  await applyRepeatReactivation();
   await initBackgrounds();
   await initLogo();
+  await initFooterSettings();
   render();
   await initAutoLaunch();
   await initUpdateCheck();

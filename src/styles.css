@@ -585,6 +585,41 @@ body.is-dragging * {
   }
 }
 
+.settings-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin: 8px 0 4px;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.settings-field input[type='text'] {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--ink);
+  font: inherit;
+}
+
+.footer:not(.marquee) .marquee-track {
+  width: 100%;
+  justify-content: center;
+  animation: none;
+  transform: none;
+}
+
+.footer:not(.marquee) .marquee-track span:nth-child(n + 2) {
+  display: none;
+}
+
+.footer:not(.marquee) .marquee-track span {
+  padding-right: 0;
+}
+
 .settings-chip {
   width: 100%;
   justify-content: flex-start;

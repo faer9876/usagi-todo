@@ -167,3 +167,72 @@ export function formatRepeatLabel(repeat) {
 export function isRepeatEnabled(repeat) {
   return normalizeRepeat(repeat).type !== 'none';
 }
+
+function startOfLocalDay(input = new Date()) {
+  const d = input instanceof Date ? input : new Date(input);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
+/** Whether the repeat rule falls on the given local calendar day. */
+export function occursOnLocalDay(repeat, day = new Date()) {
+  const rule = normalizeRepeat(repeat);
+  const target = startOfLocalDay(day);
+  if (!target || rule.type === 'none') return false;
+
+  if (rule.type === 'daily') return true;
+
+  if (rule.type === 'weekly' || rule.type === 'weekday') {
+    let weekdays = rule.weekdays && rule.weekdays.length ? rule.weekdays : [];
+    if (!weekdays.length) return false;
+    return weekdays.includes(target.getDay());
+  }
+
+  if (rule.type === 'monthly' || rule.type === 'monthday') {
+    let monthDays = rule.monthDays && rule.monthDays.length ? rule.monthDays : [];
+    if (!monthDays.length) return false;
+    const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+    const dom = target.getDate();
+    return monthDays.some((dayNum) => Math.min(dayNum, lastDay) === dom);
+  }
+
+  return false;
+}
+
+/**
+ * Reactivate completed repeating todos whose rule hits today and were
+ * completed before today. Returns { list, changed }.
+ */
+export function reactivateCompletedRepeating(list, day = new Date()) {
+  if (!Array.isArray(list)) return { list: [], changed: false };
+  const today = startOfLocalDay(day);
+  if (!today) return { list, changed: false };
+
+  let changed = false;
+  const next = list.map((todo) => {
+    if (!todo?.done || !isRepeatEnabled(todo.repeat)) return todo;
+    if (!occursOnLocalDay(todo.repeat, today)) return todo;
+
+    const completedAt = todo.completedAt ? new Date(todo.completedAt) : null;
+    if (completedAt && !Number.isNaN(completedAt.getTime())) {
+      const completedDay = startOfLocalDay(completedAt);
+      if (completedDay && completedDay.getTime() >= today.getTime()) {
+        return todo;
+      }
+    }
+
+    changed = true;
+    const revived = {
+      ...todo,
+      done: false,
+      completedAt: null,
+      notified: false,
+    };
+    if (revived.remindAt) {
+      revived.remindAt = ensureFutureRemindAt(revived.remindAt, revived.repeat);
+    }
+    return revived;
+  });
+
+  return { list: next, changed };
+}

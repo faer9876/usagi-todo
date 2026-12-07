@@ -50,10 +50,10 @@
         <p id="emptyState" class="empty-state">아직 일정이 없어요. 추가로 만들어 보세요!</p>
       </main>
 
-      <footer class="footer marquee" aria-hidden="true">
-        <div class="marquee-track">
-          <span>이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다</span>
-          <span>이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다</span>
+      <footer class="footer marquee" id="appFooter" aria-hidden="true">
+        <div class="marquee-track" id="footerTrack">
+          <span></span>
+          <span></span>
         </div>
       </footer>
     </div>
@@ -227,6 +227,16 @@
         <label class="chip settings-chip" title="PC 시작 시 자동 실행">
           <input type="checkbox" id="autoLaunchToggle" checked />
           <span>시작 시 실행</span>
+        </label>
+
+        <label class="field settings-field">
+          <span>배너 문구</span>
+          <input type="text" id="footerTextInput" maxlength="120" placeholder="하단에 표시할 문구" />
+        </label>
+
+        <label class="chip settings-chip" title="하단 배너 가로 이동">
+          <input type="checkbox" id="footerMarqueeToggle" checked />
+          <span>배너 가로 이동</span>
         </label>
 
         <div class="settings-actions">

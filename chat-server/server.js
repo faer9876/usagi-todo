@@ -150,8 +150,6 @@ const app = express();
 app.set('trust proxy', true);
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
-app.use('/stickers', express.static(STICKER_DIR));
-app.use('/files', express.static(FILES_DIR));
 
 const stickerUpload = multer({
   storage: multer.diskStorage({
@@ -248,8 +246,11 @@ function publicBase(req) {
   }
   const xfProto = req.get('x-forwarded-proto');
   const xfHost = req.get('x-forwarded-host');
+  const xfPrefix = String(req.get('x-forwarded-prefix') || '')
+    .trim()
+    .replace(/\/$/, '');
   if (xfProto && xfHost && xfHost.indexOf('/') === -1) {
-    return `${xfProto}://${xfHost}`.replace(/\/$/, '');
+    return `${xfProto}://${xfHost}${xfPrefix}`.replace(/\/$/, '');
   }
   return `${req.protocol}://${req.get('host')}`;
 }
@@ -746,6 +747,10 @@ wss.on('connection', (ws, req) => {
     }
   });
 });
+
+// Serve files after /stickers and /files API routes so listing endpoints are not shadowed.
+app.use('/stickers', express.static(STICKER_DIR, { index: false, redirect: false }));
+app.use('/files', express.static(FILES_DIR, { index: false, redirect: false }));
 
 server.listen(PORT, HOST, () => {
   console.log(`[usagi-chat] listening on http://${HOST}:${PORT}`);

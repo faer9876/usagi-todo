@@ -1005,20 +1005,57 @@ body.is-dragging * {
   display: block;
 }
 
-.chat-composer {
-  display: grid;
-  grid-template-columns: auto 1fr auto;
-  gap: 6px;
-  padding: 8px;
+.chat-compose-dock {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
   border-top: 1px solid var(--line);
+  background: rgba(255, 253, 246, 0.98);
+}
+
+.chat-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+.chat-composer-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chat-composer-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.chat-input {
+  width: 100%;
+  min-height: 64px;
+  max-height: 160px;
+  resize: none;
+  line-height: 1.4;
+  padding: 10px 12px;
+  overflow-y: auto;
+  field-sizing: content;
+}
+
+.chat-send-btn {
+  align-self: end;
+  min-height: 40px;
+  padding: 0 14px;
 }
 
 .chat-sticker-panel {
   display: none;
-  border-top: 1px solid var(--line);
-  padding: 8px;
-  max-height: 140px;
+  padding: 8px 12px;
+  max-height: 120px;
   overflow: auto;
+  border-bottom: 1px solid var(--line);
   background: #fffdf6;
 }
 
@@ -1190,6 +1227,3 @@ body.is-dragging * {
   display: block;
 }
 
-.chat-composer {
-  grid-template-columns: auto auto auto 1fr auto;
-}

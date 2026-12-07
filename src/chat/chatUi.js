@@ -397,12 +397,19 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     closePanel();
   });
 
-  els.composer?.addEventListener('submit', async (e) => {
-    e.preventDefault();
+  function resizeChatInput() {
+    if (!els.input) return;
+    els.input.style.height = 'auto';
+    const next = Math.min(160, Math.max(64, els.input.scrollHeight));
+    els.input.style.height = `${next}px`;
+  }
+
+  async function sendComposerText() {
     if (!peer) return;
     const text = els.input?.value?.trim();
     if (!text) return;
     els.input.value = '';
+    resizeChatInput();
     try {
       const { message } = await sendMessage({
         peer_id: peer.id,
@@ -415,7 +422,21 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     } catch (err) {
       alert(err.message || '전송 실패');
     }
+  }
+
+  els.composer?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    await sendComposerText();
   });
+
+  els.input?.addEventListener('input', resizeChatInput);
+  els.input?.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    if (e.shiftKey) return;
+    e.preventDefault();
+    sendComposerText();
+  });
+  resizeChatInput();
 
   els.stickerBtn?.addEventListener('click', () => {
     els.stickerPanel?.classList.toggle('open');

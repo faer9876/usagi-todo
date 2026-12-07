@@ -100,28 +100,41 @@
             <span class="chat-peer-status" id="chatPeerStatus">오프라인</span>
           </div>
           <ul id="chatMessages" class="chat-messages"></ul>
-          <div class="chat-sticker-panel" id="chatStickerPanel">
-            <div class="chat-sticker-toolbar">
-              <label class="ghost-btn chat-upload-label">
-                이모티콘 만들기
-                <input type="file" id="chatStickerUpload" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
-              </label>
+          <div class="chat-compose-dock">
+            <div class="chat-sticker-panel" id="chatStickerPanel">
+              <div class="chat-sticker-toolbar">
+                <label class="ghost-btn chat-upload-label">
+                  이모티콘 만들기
+                  <input type="file" id="chatStickerUpload" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+                </label>
+              </div>
+              <div id="chatStickerList" class="chat-sticker-list"></div>
             </div>
-            <div id="chatStickerList" class="chat-sticker-list"></div>
+            <form id="chatComposer" class="chat-composer">
+              <div class="chat-composer-tools">
+                <button type="button" class="ghost-btn" id="chatStickerBtn" title="이모티콘">☺</button>
+                <label class="ghost-btn chat-upload-label" title="이미지">
+                  🖼
+                  <input type="file" id="chatImageInput" accept="image/*" hidden />
+                </label>
+                <label class="ghost-btn chat-upload-label" title="파일">
+                  📎
+                  <input type="file" id="chatFileInput" hidden />
+                </label>
+              </div>
+              <div class="chat-composer-row">
+                <textarea
+                  id="chatInput"
+                  class="input chat-input"
+                  placeholder="메시지 입력 (Enter 전송, Shift+Enter 줄바꿈)"
+                  maxlength="2000"
+                  rows="2"
+                  autocomplete="off"
+                ></textarea>
+                <button type="submit" class="primary-btn chat-send-btn">전송</button>
+              </div>
+            </form>
           </div>
-          <form id="chatComposer" class="chat-composer">
-            <button type="button" class="ghost-btn" id="chatStickerBtn" title="이모티콘">☺</button>
-            <label class="ghost-btn chat-upload-label" title="이미지">
-              🖼
-              <input type="file" id="chatImageInput" accept="image/*" hidden />
-            </label>
-            <label class="ghost-btn chat-upload-label" title="파일">
-              📎
-              <input type="file" id="chatFileInput" hidden />
-            </label>
-            <input type="text" id="chatInput" class="input" placeholder="메시지 입력" maxlength="2000" autocomplete="off" />
-            <button type="submit" class="primary-btn">전송</button>
-          </form>
         </div>
 
         <dialog id="chatAddUserDialog" class="dialog">

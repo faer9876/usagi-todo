@@ -16,6 +16,7 @@ import {
   reindexByCategory,
   sortRank,
 } from './todo-schedule.js';
+import { initChatUi } from './chat/chatUi.js';
 
 const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
@@ -1084,6 +1085,19 @@ async function init() {
   await initBackgrounds();
   await initLogo();
   await initFooterSettings();
+  initChatUi({
+    notify: (title, body) => {
+      try {
+        if (api?.testNotify) {
+          api.testNotify(`${title}: ${body}`);
+        } else if (window.Notification) {
+          new Notification(title, { body });
+        }
+      } catch {
+        /* ignore */
+      }
+    },
+  });
   render();
   await initAutoLaunch();
   await initUpdateCheck();

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob:; script-src 'self';"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob: http://192.168.0.55:8787 http://127.0.0.1:8787 http://localhost:8787; script-src 'self'; connect-src 'self' http://192.168.0.55:8787 http://127.0.0.1:8787 http://localhost:8787 ws://192.168.0.55:8787 ws://127.0.0.1:8787 ws://localhost:8787 https://api.github.com;"
     />
     <title>Usagi Todo</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -50,12 +50,61 @@
         <p id="emptyState" class="empty-state">아직 일정이 없어요. 추가로 만들어 보세요!</p>
       </main>
 
-      <footer class="footer marquee" id="appFooter" aria-hidden="true">
-        <div class="marquee-track" id="footerTrack">
-          <span></span>
-          <span></span>
+      <div class="footer-row">
+        <button type="button" class="chat-launch-btn" id="chatOpenBtn" title="우사기챗">우사기챗</button>
+        <footer class="footer marquee" id="appFooter" aria-hidden="true">
+          <div class="marquee-track" id="footerTrack">
+            <span></span>
+            <span></span>
+          </div>
+        </footer>
+      </div>
+
+      <aside class="chat-panel" id="chatPanel" aria-label="우사기챗">
+        <div class="chat-panel-header">
+          <strong>우사기챗</strong>
+          <button type="button" class="ghost-btn" id="chatCloseBtn">닫기</button>
         </div>
-      </footer>
+
+        <div id="chatLoginView" class="chat-login-view">
+          <form id="chatLoginForm" class="chat-login-form">
+            <p class="hint">1:1 대화 · ybkim / yelin</p>
+            <label class="field">
+              <span class="field-label">아이디</span>
+              <input type="text" id="chatLoginId" class="input" autocomplete="username" required />
+            </label>
+            <label class="field">
+              <span class="field-label">비밀번호</span>
+              <input type="password" id="chatLoginPassword" class="input" autocomplete="current-password" required />
+            </label>
+            <p class="chat-error" id="chatLoginError"></p>
+            <button type="submit" class="primary-btn">로그인</button>
+          </form>
+        </div>
+
+        <div id="chatRoomView" class="chat-room-view hidden">
+          <div class="chat-peer-bar">
+            <span id="chatPeerName">상대</span>
+            <span class="chat-peer-status" id="chatPeerStatus">오프라인</span>
+            <button type="button" class="ghost-btn chat-logout-btn" id="chatLogoutBtn">로그아웃</button>
+          </div>
+          <ul id="chatMessages" class="chat-messages"></ul>
+          <div class="chat-sticker-panel" id="chatStickerPanel">
+            <div class="chat-sticker-toolbar">
+              <label class="ghost-btn chat-upload-label">
+                이모티콘 만들기
+                <input type="file" id="chatStickerUpload" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
+              </label>
+            </div>
+            <div id="chatStickerList" class="chat-sticker-list"></div>
+          </div>
+          <form id="chatComposer" class="chat-composer">
+            <button type="button" class="ghost-btn" id="chatStickerBtn" title="이모티콘">☺</button>
+            <input type="text" id="chatInput" class="input" placeholder="메시지 입력" maxlength="2000" autocomplete="off" />
+            <button type="submit" class="primary-btn">전송</button>
+          </form>
+        </div>
+      </aside>
     </div>
 
     <dialog id="addDialog" class="dialog">
@@ -241,6 +290,7 @@
 
         <div class="settings-actions">
           <button type="button" class="ghost-btn" id="testNotifyBtn">알림 테스트</button>
+          <button type="button" class="ghost-btn" id="chatSettingsLogoutBtn">우사기챗 로그아웃</button>
           <button type="button" class="update-btn" id="updateBtn" hidden>업데이트</button>
         </div>
 

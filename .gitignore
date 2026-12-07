@@ -5,3 +5,11 @@ release/
 *.log
 .vite/
 out/
+chat-server/data/
+chat-server/node_modules/
+.env
+.env.*
+chat-config.json
+*.sqlite
+
+release-v*/

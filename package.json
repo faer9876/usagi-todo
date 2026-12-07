@@ -1,6 +1,6 @@
 {
   "name": "usagi-todo",
-  "version": "1.5.8",
+  "version": "1.6.0",
   "description": "Usagi-themed Windows Todo List — portable .exe you can share like an APK",
   "main": "electron/main.js",
   "author": "anymate",
@@ -28,14 +28,18 @@
       {
         "from": "backgrounds",
         "to": "backgrounds",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
       "target": [
         {
           "target": "portable",
-          "arch": ["x64"]
+          "arch": [
+            "x64"
+          ]
         }
       ],
       "artifactName": "UsagiTodo-Portable.${ext}"

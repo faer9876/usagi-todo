@@ -2,7 +2,6 @@ const {
   app,
   BrowserWindow,
   ipcMain,
-  Notification,
   nativeImage,
   shell,
   dialog,
@@ -1041,23 +1040,35 @@ function focusMainWindow() {
 }
 
 function showAppNotification({ title, body, peerId } = {}) {
-  if (!Notification.isSupported()) {
-    return { ok: false };
-  }
-  const n = new Notification({
+  const payload = {
     title: title || 'Usagi Todo',
     body: body || '',
-    silent: false,
-  });
-  n.on('click', () => {
-    if (peerId) {
-      focusChatWindow(peerId);
-      return;
+    peer_id: peerId ? String(peerId) : null,
+  };
+  let sent = false;
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) {
+      try {
+        mainWindow.restore();
+      } catch {
+        /* ignore */
+      }
     }
+    mainWindow.webContents.send('notify:inApp', payload);
+    sent = true;
+  }
+  if (chatWindow && !chatWindow.isDestroyed()) {
+    chatWindow.webContents.send('notify:inApp', payload);
+    sent = true;
+  }
+  if (!sent) {
     focusMainWindow();
-  });
-  n.show();
-  return { ok: true };
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('notify:inApp', payload);
+      sent = true;
+    }
+  }
+  return { ok: sent };
 }
 
 function showReminder(todo) {

@@ -1505,6 +1505,78 @@ ipcMain.handle('chat:request', async (_event, payload) => {
   }
 });
 
+function multipartUpload(pathName, token, fields, fileField) {
+  const boundary = `----UsagiUpload${Date.now()}${Math.random().toString(16).slice(2)}`;
+  const parts = [];
+  for (const [key, value] of Object.entries(fields)) {
+    parts.push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`
+    );
+  }
+  if (fileField) {
+    parts.push(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${fileField.name}"; filename="${fileField.filename}"\r\nContent-Type: ${fileField.mime}\r\n\r\n`
+    );
+  }
+  const head = Buffer.from(parts.join(''), 'utf8');
+  const tail = Buffer.from(`\r\n--${boundary}--\r\n`, 'utf8');
+  const body = fileField
+    ? Buffer.concat([head, fileField.bytes, tail])
+    : Buffer.concat([head, tail]);
+
+  const base = getChatBaseUrl();
+  const url = `${base}${pathName}`;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = (err, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve(value);
+    };
+    const timer = setTimeout(() => finish(new Error('upload timeout 60s')), 60000);
+
+    let req;
+    try {
+      req = net.request({ url, method: 'POST', session: session.defaultSession });
+    } catch (err) {
+      finish(err);
+      return;
+    }
+    req.setHeader('Content-Type', `multipart/form-data; boundary=${boundary}`);
+    req.setHeader('Content-Length', String(body.length));
+    req.setHeader('User-Agent', 'UsagiTodo-Electron');
+    if (token) req.setHeader('Authorization', `Bearer ${token}`);
+
+    const chunks = [];
+    req.on('response', (response) => {
+      response.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+      response.on('end', () => {
+        const text = Buffer.concat(chunks).toString('utf8');
+        let data = {};
+        try {
+          data = text ? JSON.parse(text) : {};
+        } catch {
+          data = { raw: text };
+        }
+        const status = Number(response.statusCode) || 0;
+        finish(null, { res: { ok: status >= 200 && status < 300, status }, data, base });
+      });
+      response.on('error', (err) => finish(err));
+    });
+    req.on('error', (err) => finish(err));
+
+    try {
+      req.write(body);
+      req.end();
+    } catch (err) {
+      finish(err);
+    }
+  });
+}
+
 ipcMain.handle('chat:uploadSticker', async (_event, payload) => {
   try {
     const bytes = Array.isArray(payload?.bytes) ? Buffer.from(payload.bytes) : null;
@@ -1514,14 +1586,12 @@ ipcMain.handle('chat:uploadSticker', async (_event, payload) => {
     const filename = String(payload?.filename || 'sticker.png');
     const mime = String(payload?.mime || 'image/png');
     const label = String(payload?.label || 'emoji');
-    const form = new FormData();
-    form.append('file', new Blob([bytes], { type: mime }), filename);
-    form.append('label', label);
-    const { res, data } = await chatFetch('/stickers', {
-      method: 'POST',
-      token: payload?.token,
-      formData: form,
-    });
+    const { res, data } = await multipartUpload(
+      '/stickers',
+      payload?.token,
+      { label },
+      { name: 'file', filename, mime, bytes }
+    );
     if (!res.ok) {
       return { ok: false, status: res.status, error: data.error || `HTTP ${res.status}` };
     }
@@ -1545,20 +1615,20 @@ ipcMain.handle('chat:uploadMedia', async (_event, payload) => {
     }
     const filename = String(payload?.filename || 'file');
     const mime = String(payload?.mime || 'application/octet-stream');
-    const form = new FormData();
-    form.append('file', new Blob([bytes], { type: mime }), filename);
-    form.append('peer_id', String(payload.peer_id));
-    form.append('name', filename);
-    if (payload?.media_kind) form.append('media_kind', String(payload.media_kind));
-    form.append(
-      'client_msg_id',
-      String(payload?.client_msg_id || `c-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+    const fields = {
+      peer_id: String(payload.peer_id),
+      name: filename,
+      client_msg_id: String(
+        payload?.client_msg_id || `c-${Date.now()}-${Math.random().toString(16).slice(2)}`
+      ),
+    };
+    if (payload?.media_kind) fields.media_kind = String(payload.media_kind);
+    const { res, data } = await multipartUpload(
+      '/media',
+      payload?.token,
+      fields,
+      { name: 'file', filename, mime, bytes }
     );
-    const { res, data } = await chatFetch('/media', {
-      method: 'POST',
-      token: payload?.token,
-      formData: form,
-    });
     if (!res.ok) {
       return { ok: false, status: res.status, error: data.error || `HTTP ${res.status}` };
     }

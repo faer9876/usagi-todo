@@ -11,5 +11,4 @@ chat-server/node_modules/
 .env.*
 chat-config.json
 *.sqlite
-
 release-v*/

@@ -15,6 +15,7 @@ import {
   normalizeDateKey,
   reindexByCategory,
   sortRank,
+  sortSection,
 } from './todo-schedule.js';
 import { initChatUi, requireAppLogin, appLogout } from './chat/chatUi.js';
 import { changePassword, isAutoLoginEnabled, setAutoLoginEnabled } from './chat/api.js';
@@ -378,15 +379,15 @@ function nextOrderValue() {
 
 function placeTodoByCategory(todo) {
   const others = todos.filter((t) => t.id !== todo.id).sort(compareTodos);
-  const rank = sortRank(todo);
+  const section = sortSection(todo);
   let insertAt = others.length;
   for (let i = 0; i < others.length; i += 1) {
-    const r = sortRank(others[i]);
-    if (r > rank || (r === rank && compareByCategory(todo, others[i]) < 0)) {
+    const s = sortSection(others[i]);
+    if (s > section || (s === section && compareByCategory(todo, others[i]) < 0)) {
       insertAt = i;
       break;
     }
-    if (r === rank) insertAt = i + 1;
+    if (s === section) insertAt = i + 1;
   }
   others.splice(insertAt, 0, todo);
   others.forEach((item, index) => {
@@ -408,7 +409,7 @@ function startPointerDrag(event, li, todoId) {
 
   event.preventDefault();
   const startY = event.clientY;
-  const rank = li.dataset.rank;
+  const section = li.dataset.section;
   let dragging = false;
   let target = null;
 
@@ -418,7 +419,7 @@ function startPointerDrag(event, li, todoId) {
     const under = document.elementFromPoint(x, y);
     const overLi = under && under.closest('.todo-item');
     if (!overLi || overLi === li) return;
-    if (overLi.dataset.rank !== rank) {
+    if (overLi.dataset.section !== section) {
       overLi.classList.add('drop-blocked');
       return;
     }
@@ -537,7 +538,7 @@ function render() {
     const li = document.createElement('li');
     li.className = `todo-item${todo.done ? ' done' : ''}${todo.important ? ' important' : ''}`;
     li.dataset.id = todo.id;
-    li.dataset.rank = String(sortRank(todo));
+    li.dataset.section = String(sortSection(todo));
     li.style.setProperty('--item-accent', normalizeColor(todo.color));
     li.addEventListener('pointerdown', (event) => startPointerDrag(event, li, todo.id));
 

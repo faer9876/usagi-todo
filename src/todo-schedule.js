@@ -93,6 +93,17 @@ export function sortRank(todo, day = new Date()) {
   return 5;
 }
 
+/**
+ * DnD / display buckets (manual order wins inside a bucket):
+ * 0 today, 1 undated + upcoming + past, 2 done
+ */
+export function sortSection(todo, day = new Date()) {
+  const rank = sortRank(todo, day);
+  if (rank <= 1) return 0;
+  if (rank >= 90) return 2;
+  return 1;
+}
+
 export function upcomingKey(todo) {
   const span = getTodoDateSpan(todo);
   return span.start ? span.start.getTime() : Number.MAX_SAFE_INTEGER;
@@ -115,11 +126,11 @@ export function compareByCategory(a, b, day = new Date()) {
   return (a?.createdAt || 0) - (b?.createdAt || 0);
 }
 
-/** Display order: group rank first, then manual drag order inside the group. */
+/** Display order: section first, then manual drag order inside the section. */
 export function compareTodos(a, b, day = new Date()) {
-  const ra = sortRank(a, day);
-  const rb = sortRank(b, day);
-  if (ra !== rb) return ra - rb;
+  const sa = sortSection(a, day);
+  const sb = sortSection(b, day);
+  if (sa !== sb) return sa - sb;
 
   const oa = Number.isFinite(a?.order) ? a.order : Number.MAX_SAFE_INTEGER;
   const ob = Number.isFinite(b?.order) ? b.order : Number.MAX_SAFE_INTEGER;

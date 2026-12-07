@@ -16,7 +16,6 @@ async function request(path, options = {}) {
   const method = options.method || 'GET';
   const token = getToken();
 
-  // Electron: proxy through main so CSP / private-network blocks don't break login.
   if (bridge?.chatRequest && !(options.body instanceof FormData)) {
     const result = await bridge.chatRequest({
       path,
@@ -78,24 +77,39 @@ export async function getMe() {
   return request('/me');
 }
 
+export async function listUsers() {
+  return request('/users');
+}
+
+export async function createUser({ login_id, password, display_name }) {
+  return request('/admin/users', {
+    method: 'POST',
+    body: JSON.stringify({ login_id, password, display_name }),
+  });
+}
+
 export async function heartbeat() {
   return request('/presence/heartbeat', { method: 'POST', body: '{}' });
 }
 
-export async function listMessages(after) {
-  const q = after ? `?after=${encodeURIComponent(after)}` : '';
-  return request(`/messages${q}`);
+export async function listMessages(peerId, after) {
+  const params = new URLSearchParams({ peer_id: peerId });
+  if (after) params.set('after', after);
+  return request(`/messages?${params.toString()}`);
 }
 
-export async function sendMessage({ body, kind, sticker_id, client_msg_id }) {
+export async function sendMessage({ peer_id, body, kind, sticker_id, file_id, client_msg_id }) {
   return request('/messages', {
     method: 'POST',
-    body: JSON.stringify({ body, kind, sticker_id, client_msg_id }),
+    body: JSON.stringify({ peer_id, body, kind, sticker_id, file_id, client_msg_id }),
   });
 }
 
-export async function markRead() {
-  return request('/messages/read', { method: 'POST', body: '{}' });
+export async function markRead(peerId) {
+  return request('/messages/read', {
+    method: 'POST',
+    body: JSON.stringify({ peer_id: peerId }),
+  });
 }
 
 export async function listStickers() {
@@ -105,24 +119,51 @@ export async function listStickers() {
 export async function uploadSticker(file, label) {
   if (bridge?.chatUploadSticker) {
     const buf = await file.arrayBuffer();
-    const bytes = Array.from(new Uint8Array(buf));
     const result = await bridge.chatUploadSticker({
       token: getToken(),
       filename: file.name || 'sticker.png',
       mime: file.type || 'image/png',
-      bytes,
+      bytes: Array.from(new Uint8Array(buf)),
       label: label || 'emoji',
     });
-    if (!result?.ok) {
-      throw new Error(result?.error || 'upload failed');
-    }
+    if (!result?.ok) throw new Error(result?.error || 'upload failed');
     return result.data;
   }
-
   const form = new FormData();
   form.append('file', file);
   form.append('label', label || 'emoji');
   return request('/stickers', { method: 'POST', body: form });
+}
+
+export async function uploadMedia(file, { peer_id, media_kind } = {}) {
+  if (bridge?.chatUploadMedia) {
+    const buf = await file.arrayBuffer();
+    const result = await bridge.chatUploadMedia({
+      token: getToken(),
+      filename: file.name || 'file',
+      mime: file.type || 'application/octet-stream',
+      bytes: Array.from(new Uint8Array(buf)),
+      peer_id,
+      media_kind,
+    });
+    if (!result?.ok) throw new Error(result?.error || 'upload failed');
+    return result.data;
+  }
+  const form = new FormData();
+  form.append('file', file);
+  form.append('peer_id', peer_id);
+  if (media_kind) form.append('media_kind', media_kind);
+  form.append('name', file.name || 'file');
+  form.append('client_msg_id', crypto.randomUUID?.() || `c-${Date.now()}`);
+
+  const base = getChatBaseUrl();
+  const headers = {};
+  const token = getToken();
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${base}/media`, { method: 'POST', headers, body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
 }
 
 export function connectSocket(onEvent) {

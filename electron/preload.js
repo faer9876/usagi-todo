@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('usagiTodo', {
   testNotify: (title) => ipcRenderer.invoke('notify:test', title),
   chatRequest: (payload) => ipcRenderer.invoke('chat:request', payload),
   chatUploadSticker: (payload) => ipcRenderer.invoke('chat:uploadSticker', payload),
+  chatUploadMedia: (payload) => ipcRenderer.invoke('chat:uploadMedia', payload),
   chatSocketConnect: (token) => ipcRenderer.invoke('chat:socketConnect', token),
   chatSocketDisconnect: () => ipcRenderer.invoke('chat:socketDisconnect'),
   onChatEvent: (callback) => {

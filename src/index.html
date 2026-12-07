@@ -11,7 +11,24 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div class="app-shell">
+    <div id="appLoginGate" class="app-login-gate">
+      <form id="appLoginForm" class="app-login-card">
+        <h1>Usagi Todo</h1>
+        <p class="hint">아이디와 비밀번호로 로그인하세요</p>
+        <label class="field">
+          <span class="field-label">아이디</span>
+          <input type="text" id="appLoginId" class="input" autocomplete="username" required />
+        </label>
+        <label class="field">
+          <span class="field-label">비밀번호</span>
+          <input type="password" id="appLoginPassword" class="input" autocomplete="current-password" required />
+        </label>
+        <p class="chat-error" id="appLoginError"></p>
+        <button type="submit" class="primary-btn">로그인</button>
+      </form>
+    </div>
+
+    <div class="app-shell" id="appShell" hidden>
       <div class="bg-layer" id="bgLayer" aria-hidden="true">
         <img id="bgImage" class="bg-image" src="./assets/usagi-bg.svg" alt="" />
       </div>
@@ -24,7 +41,7 @@
           </span>
           <div>
             <h1>Usagi Todo</h1>
-            <p class="tagline">우사기와 함께하는 일정</p>
+            <p class="tagline">우사기와 함께하는 일정 · <span id="appUserLabel"></span></p>
           </div>
         </div>
         <div class="header-actions">
@@ -59,30 +76,23 @@
 
       <aside class="chat-panel" id="chatPanel" aria-label="채팅">
         <div class="chat-panel-header">
-          <strong>채팅</strong>
+          <strong id="chatPanelTitle">채팅</strong>
           <button type="button" class="ghost-btn" id="chatCloseBtn">닫기</button>
         </div>
 
-        <div id="chatLoginView" class="chat-login-view">
-          <form id="chatLoginForm" class="chat-login-form">
-            <label class="field">
-              <span class="field-label">아이디</span>
-              <input type="text" id="chatLoginId" class="input" autocomplete="username" required />
-            </label>
-            <label class="field">
-              <span class="field-label">비밀번호</span>
-              <input type="password" id="chatLoginPassword" class="input" autocomplete="current-password" required />
-            </label>
-            <p class="chat-error" id="chatLoginError"></p>
-            <button type="submit" class="primary-btn">로그인</button>
-          </form>
+        <div id="chatUsersView" class="chat-users-view">
+          <div class="chat-users-toolbar" id="chatAdminBar" hidden>
+            <button type="button" class="ghost-btn" id="chatAddUserBtn">사용자 추가</button>
+          </div>
+          <ul id="chatUserList" class="chat-user-list"></ul>
+          <p class="hint chat-users-empty" id="chatUsersEmpty" hidden>아직 다른 사용자가 없어요.</p>
         </div>
 
         <div id="chatRoomView" class="chat-room-view hidden">
           <div class="chat-peer-bar">
+            <button type="button" class="ghost-btn" id="chatBackBtn">←</button>
             <span id="chatPeerName">상대</span>
             <span class="chat-peer-status" id="chatPeerStatus">오프라인</span>
-            <button type="button" class="ghost-btn chat-logout-btn" id="chatLogoutBtn">로그아웃</button>
           </div>
           <ul id="chatMessages" class="chat-messages"></ul>
           <div class="chat-sticker-panel" id="chatStickerPanel">
@@ -96,10 +106,41 @@
           </div>
           <form id="chatComposer" class="chat-composer">
             <button type="button" class="ghost-btn" id="chatStickerBtn" title="이모티콘">☺</button>
+            <label class="ghost-btn chat-upload-label" title="이미지">
+              🖼
+              <input type="file" id="chatImageInput" accept="image/*" hidden />
+            </label>
+            <label class="ghost-btn chat-upload-label" title="파일">
+              📎
+              <input type="file" id="chatFileInput" hidden />
+            </label>
             <input type="text" id="chatInput" class="input" placeholder="메시지 입력" maxlength="2000" autocomplete="off" />
             <button type="submit" class="primary-btn">전송</button>
           </form>
         </div>
+
+        <dialog id="chatAddUserDialog" class="dialog">
+          <form id="chatAddUserForm" class="dialog-body">
+            <h2>사용자 추가</h2>
+            <label class="field">
+              <span class="field-label">아이디</span>
+              <input type="text" id="chatNewLoginId" class="input" required maxlength="32" />
+            </label>
+            <label class="field">
+              <span class="field-label">이름</span>
+              <input type="text" id="chatNewDisplayName" class="input" maxlength="40" />
+            </label>
+            <label class="field">
+              <span class="field-label">비밀번호</span>
+              <input type="password" id="chatNewPassword" class="input" required minlength="4" />
+            </label>
+            <p class="chat-error" id="chatAddUserError"></p>
+            <div class="dialog-actions">
+              <button type="button" class="ghost-btn" id="chatAddUserCancel">취소</button>
+              <button type="submit" class="primary-btn">추가</button>
+            </div>
+          </form>
+        </dialog>
       </aside>
     </div>
 
@@ -287,7 +328,7 @@
         <div class="settings-actions">
           <button type="button" class="ghost-btn" id="bgToggle" title="배경 · 프로필">배경 · 프로필</button>
           <button type="button" class="ghost-btn" id="testNotifyBtn">알림 테스트</button>
-          <button type="button" class="ghost-btn" id="chatSettingsLogoutBtn">채팅 로그아웃</button>
+          <button type="button" class="ghost-btn" id="appLogoutBtn">로그아웃</button>
           <button type="button" class="update-btn" id="updateBtn" hidden>업데이트</button>
         </div>
 

@@ -1,15 +1,17 @@
 import {
-  login,
-  logout,
   getMe,
   getToken,
   heartbeat,
   listMessages,
+  listUsers,
   sendMessage,
   markRead,
   listStickers,
   uploadSticker,
+  uploadMedia,
+  createUser,
   connectSocket,
+  logout as apiLogout,
 } from './api.js';
 
 function uid() {
@@ -17,17 +19,33 @@ function uid() {
   return `c-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function initChatUi({ notify } = {}) {
+function formatSize(n) {
+  if (!Number.isFinite(n)) return '';
+  if (n < 1024) return `${n}B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+}
+
+export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
   const els = {
     openBtn: document.getElementById('chatOpenBtn'),
     panel: document.getElementById('chatPanel'),
+    panelTitle: document.getElementById('chatPanelTitle'),
     closeBtn: document.getElementById('chatCloseBtn'),
-    loginView: document.getElementById('chatLoginView'),
+    usersView: document.getElementById('chatUsersView'),
+    userList: document.getElementById('chatUserList'),
+    usersEmpty: document.getElementById('chatUsersEmpty'),
+    adminBar: document.getElementById('chatAdminBar'),
+    addUserBtn: document.getElementById('chatAddUserBtn'),
+    addUserDialog: document.getElementById('chatAddUserDialog'),
+    addUserForm: document.getElementById('chatAddUserForm'),
+    addUserCancel: document.getElementById('chatAddUserCancel'),
+    addUserError: document.getElementById('chatAddUserError'),
+    newLoginId: document.getElementById('chatNewLoginId'),
+    newDisplayName: document.getElementById('chatNewDisplayName'),
+    newPassword: document.getElementById('chatNewPassword'),
     roomView: document.getElementById('chatRoomView'),
-    loginForm: document.getElementById('chatLoginForm'),
-    loginId: document.getElementById('chatLoginId'),
-    loginPassword: document.getElementById('chatLoginPassword'),
-    loginError: document.getElementById('chatLoginError'),
+    backBtn: document.getElementById('chatBackBtn'),
     peerName: document.getElementById('chatPeerName'),
     peerStatus: document.getElementById('chatPeerStatus'),
     messages: document.getElementById('chatMessages'),
@@ -37,21 +55,43 @@ export function initChatUi({ notify } = {}) {
     stickerPanel: document.getElementById('chatStickerPanel'),
     stickerList: document.getElementById('chatStickerList'),
     stickerUpload: document.getElementById('chatStickerUpload'),
-    logoutBtn: document.getElementById('chatLogoutBtn'),
-    settingsLogout: document.getElementById('chatSettingsLogoutBtn'),
+    imageInput: document.getElementById('chatImageInput'),
+    fileInput: document.getElementById('chatFileInput'),
   };
 
   let me = null;
+  let users = [];
   let peer = null;
   let stickers = [];
   let socket = null;
-  let heartbeatTimer = null;
+  let pollTimer = null;
   let panelOpen = false;
+  let lastCreated = '';
+
+  function sessionMe() {
+    return getSession?.()?.user || me;
+  }
 
   function setPeerOnline(online) {
     if (!els.peerStatus) return;
     els.peerStatus.textContent = online ? '온라인' : '오프라인';
     els.peerStatus.classList.toggle('online', Boolean(online));
+  }
+
+  function showUsers() {
+    peer = null;
+    els.usersView?.classList.remove('hidden');
+    els.roomView?.classList.add('hidden');
+    if (els.panelTitle) els.panelTitle.textContent = '채팅';
+    renderUsers();
+  }
+
+  function showRoom() {
+    els.usersView?.classList.add('hidden');
+    els.roomView?.classList.remove('hidden');
+    if (els.panelTitle) els.panelTitle.textContent = '1:1 채팅';
+    if (els.peerName) els.peerName.textContent = peer?.display_name || peer?.login_id || '상대';
+    setPeerOnline(Boolean(peer?.online));
   }
 
   function appendMessage(msg, mine) {
@@ -60,15 +100,39 @@ export function initChatUi({ notify } = {}) {
     const li = document.createElement('li');
     li.className = `chat-bubble${mine ? ' mine' : ''}`;
     li.dataset.id = msg.id;
+
     if (msg.kind === 'sticker' && msg.sticker?.url) {
       const img = document.createElement('img');
       img.src = msg.sticker.url;
       img.alt = msg.sticker.label || 'sticker';
       img.className = 'chat-sticker-img';
       li.appendChild(img);
+    } else if (msg.kind === 'image' && msg.file?.url) {
+      const img = document.createElement('img');
+      img.src = msg.file.url;
+      img.alt = msg.file.name || 'image';
+      img.className = 'chat-media-img';
+      li.appendChild(img);
+    } else if ((msg.kind === 'file' || msg.kind === 'voice') && msg.file?.url) {
+      if (msg.kind === 'voice') {
+        const audio = document.createElement('audio');
+        audio.controls = true;
+        audio.src = msg.file.url;
+        audio.className = 'chat-audio';
+        li.appendChild(audio);
+      } else {
+        const a = document.createElement('a');
+        a.href = msg.file.url;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        a.className = 'chat-file-link';
+        a.textContent = `${msg.file.name || '파일'} (${formatSize(msg.file.size_bytes)})`;
+        li.appendChild(a);
+      }
     } else {
-      li.textContent = msg.body || '';
+      li.appendChild(document.createTextNode(msg.body || ''));
     }
+
     const meta = document.createElement('time');
     meta.textContent = new Date(msg.created_at).toLocaleTimeString('ko-KR', {
       hour: '2-digit',
@@ -79,6 +143,33 @@ export function initChatUi({ notify } = {}) {
     els.messages.scrollTop = els.messages.scrollHeight;
   }
 
+  function renderUsers() {
+    if (!els.userList) return;
+    els.userList.innerHTML = '';
+    const sorted = users.slice().sort((a, b) => {
+      if (Boolean(a.online) !== Boolean(b.online)) return a.online ? -1 : 1;
+      return String(a.login_id).localeCompare(String(b.login_id));
+    });
+    if (els.usersEmpty) els.usersEmpty.hidden = sorted.length > 0;
+    for (const user of sorted) {
+      const li = document.createElement('li');
+      li.className = 'chat-user-item';
+      const name = document.createElement('div');
+      name.className = 'chat-user-name';
+      name.textContent = user.display_name || user.login_id;
+      const meta = document.createElement('div');
+      meta.className = 'chat-user-meta';
+      meta.innerHTML = `<span class="chat-dot${user.online ? ' on' : ''}"></span>${
+        user.online ? '로그인 중' : '오프라인'
+      } · ${user.login_id}`;
+      li.append(name, meta);
+      li.addEventListener('click', () => openPeer(user));
+      els.userList.appendChild(li);
+    }
+    if (els.adminBar) els.adminBar.hidden = !sessionMe()?.is_admin;
+    onUsersUpdated?.(users);
+  }
+
   function renderStickers() {
     if (!els.stickerList) return;
     els.stickerList.innerHTML = '';
@@ -86,14 +177,15 @@ export function initChatUi({ notify } = {}) {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'chat-sticker-item';
-      btn.title = sticker.label || '';
       const img = document.createElement('img');
       img.src = sticker.url;
       img.alt = sticker.label || 'sticker';
       btn.appendChild(img);
       btn.addEventListener('click', async () => {
+        if (!peer) return;
         try {
           const { message } = await sendMessage({
+            peer_id: peer.id,
             kind: 'sticker',
             sticker_id: sticker.id,
             client_msg_id: uid(),
@@ -108,28 +200,34 @@ export function initChatUi({ notify } = {}) {
     }
   }
 
-  async function refreshStickers() {
-    const data = await listStickers();
-    stickers = data.stickers || [];
-    renderStickers();
+  async function refreshUsers() {
+    const data = await listUsers();
+    users = data.users || [];
+    if (peer) {
+      const fresh = users.find((u) => u.id === peer.id);
+      if (fresh) peer = fresh;
+      setPeerOnline(Boolean(peer.online));
+    }
+    renderUsers();
   }
 
   async function loadHistory() {
-    const data = await listMessages();
+    if (!peer) return '';
+    const data = await listMessages(peer.id);
     if (els.messages) els.messages.innerHTML = '';
     let lastAt = '';
     for (const msg of data.messages || []) {
-      appendMessage(msg, msg.sender_id === me?.id);
+      appendMessage(msg, msg.sender_id === sessionMe()?.id);
       if (msg.created_at) lastAt = msg.created_at;
     }
-    await markRead();
+    await markRead(peer.id);
     return lastAt;
   }
 
-  function stopRealtime() {
-    if (heartbeatTimer) {
-      clearInterval(heartbeatTimer);
-      heartbeatTimer = null;
+  function stopPolling() {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = null;
     }
     if (socket) {
       try {
@@ -141,54 +239,60 @@ export function initChatUi({ notify } = {}) {
     }
   }
 
-  function startRealtime(initialLastCreated = '') {
-    stopRealtime();
-    let lastCreated = initialLastCreated || '';
+  function startPolling() {
+    stopPolling();
     socket = connectSocket((event, payload) => {
-      if (event === 'message.new' && payload?.message) {
+      if (event === 'presence.updated' || event === 'users.updated') {
+        refreshUsers().catch(() => {});
+      }
+      if (event === 'message.new' && payload?.message && peer) {
         const msg = payload.message;
-        const mine = msg.sender_id === me?.id;
+        const involves =
+          (msg.sender_id === sessionMe()?.id && msg.recipient_id === peer.id) ||
+          (msg.sender_id === peer.id && msg.recipient_id === sessionMe()?.id);
+        if (!involves) return;
+        const mine = msg.sender_id === sessionMe()?.id;
         appendMessage(msg, mine);
         if (msg.created_at) lastCreated = msg.created_at;
         if (!mine) {
-          markRead().catch(() => {});
+          markRead(peer.id).catch(() => {});
           if (!panelOpen || document.hidden) {
             notify?.(
-              `채팅 · ${peer?.display_name || '상대'}`,
-              msg.kind === 'sticker' ? '이모티콘' : msg.body
+              `채팅 · ${peer.display_name || peer.login_id}`,
+              msg.kind === 'text' ? msg.body : msg.kind
             );
           }
         }
       }
-      if (event === 'presence.updated') {
-        if (!payload?.user_id || payload.user_id === peer?.id) {
-          setPeerOnline(payload.online);
-        }
-      }
-      if (event === 'sticker.new' && payload?.sticker) {
-        if (!stickers.some((s) => s.id === payload.sticker.id)) {
-          stickers.push(payload.sticker);
-          renderStickers();
-        }
-      }
     });
 
-    heartbeatTimer = setInterval(async () => {
+    pollTimer = setInterval(async () => {
       try {
-        const data = await heartbeat();
-        if (data?.peer_presence) setPeerOnline(data.peer_presence.online);
-        const synced = await listMessages(lastCreated || undefined);
+        const hb = await heartbeat();
+        if (hb?.users) {
+          users = hb.users;
+          renderUsers();
+          if (peer) {
+            const fresh = users.find((u) => u.id === peer.id);
+            if (fresh) {
+              peer = fresh;
+              setPeerOnline(Boolean(peer.online));
+            }
+          }
+        }
+        if (!peer) return;
+        const synced = await listMessages(peer.id, lastCreated || undefined);
         for (const msg of synced.messages || []) {
-          const mine = msg.sender_id === me?.id;
+          const mine = msg.sender_id === sessionMe()?.id;
           const existed = els.messages?.querySelector(`[data-id="${msg.id}"]`);
           appendMessage(msg, mine);
           if (msg.created_at) lastCreated = msg.created_at;
           if (!existed && !mine) {
-            markRead().catch(() => {});
+            markRead(peer.id).catch(() => {});
             if (!panelOpen || document.hidden) {
               notify?.(
-                `채팅 · ${peer?.display_name || '상대'}`,
-                msg.kind === 'sticker' ? '이모티콘' : msg.body
+                `채팅 · ${peer.display_name || peer.login_id}`,
+                msg.kind === 'text' ? msg.body : msg.kind
               );
             }
           }
@@ -199,45 +303,33 @@ export function initChatUi({ notify } = {}) {
     }, 4000);
   }
 
-  function showLogin() {
-    els.loginView?.classList.remove('hidden');
-    els.roomView?.classList.add('hidden');
+  async function openPeer(user) {
+    peer = user;
+    showRoom();
+    lastCreated = await loadHistory();
+    await listStickers()
+      .then((data) => {
+        stickers = data.stickers || [];
+        renderStickers();
+      })
+      .catch(() => {});
   }
 
-  function showRoom() {
-    els.loginView?.classList.add('hidden');
-    els.roomView?.classList.remove('hidden');
-    if (els.peerName) els.peerName.textContent = peer?.display_name || '상대';
-    setPeerOnline(peer?.presence?.online);
-  }
-
-  async function enterSession() {
+  async function bootstrapFromSession() {
+    if (!getToken()) return;
     const data = await getMe();
     me = data.user;
-    peer = data.peer;
-    showRoom();
-    const lastAt = await loadHistory();
-    await refreshStickers();
-    startRealtime(lastAt);
-  }
-
-  async function tryRestore() {
-    if (!getToken()) {
-      showLogin();
-      return;
-    }
-    try {
-      await enterSession();
-    } catch {
-      await logout();
-      showLogin();
-    }
+    users = data.users || [];
+    if (els.adminBar) els.adminBar.hidden = !me?.is_admin;
+    showUsers();
+    startPolling();
   }
 
   function openPanel() {
     panelOpen = true;
     els.panel?.classList.add('open');
-    if (me) markRead().catch(() => {});
+    if (!peer) showUsers();
+    refreshUsers().catch(() => {});
   }
 
   function closePanel() {
@@ -251,43 +343,26 @@ export function initChatUi({ notify } = {}) {
     else openPanel();
   });
   els.closeBtn?.addEventListener('click', closePanel);
-
-  els.loginForm?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    if (els.loginError) els.loginError.textContent = '';
-    const submitBtn = els.loginForm.querySelector('button[type="submit"]');
-    if (submitBtn) submitBtn.disabled = true;
-    try {
-      const data = await login(els.loginId.value.trim(), els.loginPassword.value);
-      me = data.user;
-      peer = data.peer || null;
-      showRoom();
-      const lastAt = await loadHistory();
-      await refreshStickers();
-      startRealtime(lastAt);
-    } catch (err) {
-      console.error('[chat login]', err);
-      if (els.loginError) {
-        els.loginError.textContent =
-          err?.message || '로그인 실패 (서버 연결을 확인해 주세요)';
-      }
-    } finally {
-      if (submitBtn) submitBtn.disabled = false;
-    }
+  els.backBtn?.addEventListener('click', () => {
+    showUsers();
+    refreshUsers().catch(() => {});
   });
 
   els.composer?.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!peer) return;
     const text = els.input?.value?.trim();
     if (!text) return;
     els.input.value = '';
     try {
       const { message } = await sendMessage({
+        peer_id: peer.id,
         kind: 'text',
         body: text,
         client_msg_id: uid(),
       });
       appendMessage(message, true);
+      if (message.created_at) lastCreated = message.created_at;
     } catch (err) {
       alert(err.message || '전송 실패');
     }
@@ -312,26 +387,115 @@ export function initChatUi({ notify } = {}) {
     }
   });
 
-  async function doLogout() {
-    stopRealtime();
-    await logout();
-    me = null;
-    peer = null;
-    if (els.messages) els.messages.innerHTML = '';
-    showLogin();
+  async function sendPickedFile(file, mediaKind) {
+    if (!peer || !file) return;
+    try {
+      const data = await uploadMedia(file, { peer_id: peer.id, media_kind: mediaKind });
+      if (data?.message) {
+        appendMessage(data.message, true);
+        if (data.message.created_at) lastCreated = data.message.created_at;
+      }
+    } catch (err) {
+      alert(err.message || '전송 실패');
+    }
   }
 
-  els.logoutBtn?.addEventListener('click', doLogout);
-  els.settingsLogout?.addEventListener('click', async () => {
-    await doLogout();
-    alert('우사기챗에서 로그아웃했어요.');
+  els.imageInput?.addEventListener('change', async () => {
+    const file = els.imageInput.files?.[0];
+    await sendPickedFile(file, 'image');
+    els.imageInput.value = '';
+  });
+  els.fileInput?.addEventListener('change', async () => {
+    const file = els.fileInput.files?.[0];
+    await sendPickedFile(file, 'file');
+    els.fileInput.value = '';
   });
 
-  tryRestore();
+  els.addUserBtn?.addEventListener('click', () => {
+    els.addUserError && (els.addUserError.textContent = '');
+    els.addUserForm?.reset();
+    els.addUserDialog?.showModal();
+  });
+  els.addUserCancel?.addEventListener('click', () => els.addUserDialog?.close());
+  els.addUserForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (els.addUserError) els.addUserError.textContent = '';
+    try {
+      await createUser({
+        login_id: els.newLoginId.value.trim(),
+        display_name: els.newDisplayName.value.trim() || els.newLoginId.value.trim(),
+        password: els.newPassword.value,
+      });
+      els.addUserDialog?.close();
+      await refreshUsers();
+    } catch (err) {
+      if (els.addUserError) els.addUserError.textContent = err.message || '추가 실패';
+    }
+  });
 
   return {
     openPanel,
     closePanel,
-    logout: doLogout,
+    bootstrapFromSession,
+    stop: stopPolling,
+    async refresh() {
+      await refreshUsers();
+    },
   };
+}
+
+export async function requireAppLogin({ onLoggedIn } = {}) {
+  const gate = document.getElementById('appLoginGate');
+  const shell = document.getElementById('appShell');
+  const form = document.getElementById('appLoginForm');
+  const errEl = document.getElementById('appLoginError');
+  const idEl = document.getElementById('appLoginId');
+  const pwEl = document.getElementById('appLoginPassword');
+  const userLabel = document.getElementById('appUserLabel');
+
+  const { login, getMe, getToken, logout } = await import('./api.js');
+
+  async function enter(data) {
+    if (userLabel) userLabel.textContent = data.user?.login_id || '';
+    if (gate) gate.hidden = true;
+    if (shell) shell.hidden = false;
+    await onLoggedIn?.(data);
+  }
+
+  if (getToken()) {
+    try {
+      const me = await getMe();
+      await enter(me);
+      return me;
+    } catch {
+      await logout();
+    }
+  }
+
+  if (gate) gate.hidden = false;
+  if (shell) shell.hidden = true;
+
+  return new Promise((resolve) => {
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (errEl) errEl.textContent = '';
+      const btn = form.querySelector('button[type="submit"]');
+      if (btn) btn.disabled = true;
+      try {
+        const data = await login(idEl.value.trim(), pwEl.value);
+        await enter(data);
+        resolve(data);
+      } catch (err) {
+        if (errEl) errEl.textContent = err.message || '로그인 실패';
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+  });
+}
+
+export async function appLogout() {
+  const { logout } = await import('./api.js');
+  await logout();
+  location.reload();
 }

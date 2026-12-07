@@ -16,7 +16,7 @@ import {
   reindexByCategory,
   sortRank,
 } from './todo-schedule.js';
-import { initChatUi } from './chat/chatUi.js';
+import { initChatUi, requireAppLogin, appLogout } from './chat/chatUi.js';
 
 const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
@@ -1058,6 +1058,33 @@ async function initUpdateCheck() {
 }
 
 async function init() {
+  let session = null;
+  const chat = initChatUi({
+    getSession: () => session,
+    notify: (title, body) => {
+      try {
+        if (api?.testNotify) {
+          api.testNotify(`${title}: ${body}`);
+        } else if (window.Notification) {
+          new Notification(title, { body });
+        }
+      } catch {
+        /* ignore */
+      }
+    },
+  });
+
+  session = await requireAppLogin({
+    onLoggedIn: async (data) => {
+      session = data;
+      try {
+        await chat.bootstrapFromSession();
+      } catch (err) {
+        console.error('[chat bootstrap]', err);
+      }
+    },
+  });
+
   els.list.addEventListener('dragstart', (event) => event.preventDefault());
   bindFilters();
   buildColorPalette(els.todoColorPalette, els.color);
@@ -1085,19 +1112,6 @@ async function init() {
   await initBackgrounds();
   await initLogo();
   await initFooterSettings();
-  initChatUi({
-    notify: (title, body) => {
-      try {
-        if (api?.testNotify) {
-          api.testNotify(`${title}: ${body}`);
-        } else if (window.Notification) {
-          new Notification(title, { body });
-        }
-      } catch {
-        /* ignore */
-      }
-    },
-  });
   render();
   await initAutoLaunch();
   await initUpdateCheck();
@@ -1117,7 +1131,7 @@ async function init() {
   });
   els.addCancel?.addEventListener('click', () => els.addDialog.close());
 
-  els.bgToggle.addEventListener('click', async () => {
+  els.bgToggle?.addEventListener('click', async () => {
     if (api?.listBackgrounds) {
       customBackgrounds = await api.listBackgrounds();
     }
@@ -1126,7 +1140,7 @@ async function init() {
     renderBgOptions();
     els.bgDialog.showModal();
   });
-  els.bgClose.addEventListener('click', () => els.bgDialog.close());
+  els.bgClose?.addEventListener('click', () => els.bgDialog.close());
   els.bgOpenFolder?.addEventListener('click', async () => {
     if (api?.openBackgroundsFolder) {
       await api.openBackgroundsFolder();
@@ -1147,6 +1161,10 @@ async function init() {
   });
   els.settingsCloseBtn?.addEventListener('click', () => {
     els.settingsDialog?.close();
+  });
+  document.getElementById('appLogoutBtn')?.addEventListener('click', async () => {
+    chat.stop?.();
+    await appLogout();
   });
 
   if (api?.onUpdateProgress) {

@@ -22,7 +22,7 @@ const STICKER_DIR = path.join(DATA_DIR, 'stickers');
 const FILES_DIR = path.join(DATA_DIR, 'files');
 const DB_PATH = path.join(DATA_DIR, 'chat.sqlite');
 const ONLINE_MS = 45 * 1000;
-const ALLOWED_LOGIN_IDS = new Set(['ybkim', 'yelin']);
+const ADMIN_LOGIN_ID = 'ybkim';
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
 fs.mkdirSync(STICKER_DIR, { recursive: true });
@@ -36,6 +36,7 @@ db.exec(`
     login_id text unique not null,
     display_name text not null,
     password_hash text not null,
+    is_admin integer not null default 0,
     created_at text not null
   );
   create table if not exists sessions (
@@ -68,6 +69,7 @@ db.exec(`
   create table if not exists messages (
     id text primary key,
     sender_id text not null references profiles(id) on delete cascade,
+    recipient_id text,
     body text not null default '',
     kind text not null,
     sticker_id text,
@@ -79,33 +81,29 @@ db.exec(`
   );
 `);
 
-try {
-  db.exec('alter table messages add column file_id text');
-} catch {
-  /* already exists */
+function ensureColumn(table, column, ddl) {
+  const cols = db.prepare(`pragma table_info(${table})`).all();
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`alter table ${table} add column ${ddl}`);
+  }
 }
+
+ensureColumn('profiles', 'is_admin', 'is_admin integer not null default 0');
+ensureColumn('messages', 'recipient_id', 'recipient_id text');
+ensureColumn('messages', 'file_id', 'file_id text');
+
 function nowIso() {
   return new Date().toISOString();
 }
 
 function seedUsers() {
   const seedPassword = process.env.USAGI_CHAT_SEED_PASSWORD;
-  if (!seedPassword) {
-    const count = db.prepare('select count(*) as c from profiles').get().c;
-    if (count === 0) {
-      console.warn(
-        '[usagi-chat] No users and USAGI_CHAT_SEED_PASSWORD unset. Set it once to seed ybkim/yelin.'
-      );
-    }
-    return;
-  }
-
   const insert = db.prepare(`
-    insert into profiles (id, login_id, display_name, password_hash, created_at)
-    values (@id, @login_id, @display_name, @password_hash, @created_at)
+    insert into profiles (id, login_id, display_name, password_hash, is_admin, created_at)
+    values (@id, @login_id, @display_name, @password_hash, @is_admin, @created_at)
     on conflict(login_id) do update set
-      password_hash = excluded.password_hash,
-      display_name = excluded.display_name
+      display_name = excluded.display_name,
+      is_admin = excluded.is_admin
   `);
   const upsertPresence = db.prepare(`
     insert into presence (user_id, online, last_seen_at)
@@ -114,27 +112,36 @@ function seedUsers() {
   `);
 
   const users = [
-    { login_id: 'ybkim', display_name: 'ybkim' },
-    { login_id: 'yelin', display_name: 'yelin' },
+    { login_id: 'ybkim', display_name: 'ybkim', is_admin: 1 },
+    { login_id: 'yelin', display_name: 'yelin', is_admin: 0 },
   ];
-  const hash = bcrypt.hashSync(seedPassword, 10);
   const createdAt = nowIso();
+  const hash = seedPassword ? bcrypt.hashSync(seedPassword, 10) : null;
 
   for (const user of users) {
     const existing = db
-      .prepare('select id from profiles where login_id = ?')
+      .prepare('select id, password_hash from profiles where login_id = ?')
       .get(user.login_id);
     const id = existing?.id || uuidv4();
+    const password_hash =
+      hash || existing?.password_hash || bcrypt.hashSync('changeme', 10);
     insert.run({
       id,
       login_id: user.login_id,
       display_name: user.display_name,
-      password_hash: hash,
+      password_hash,
+      is_admin: user.is_admin,
       created_at: createdAt,
     });
+    if (hash) {
+      db.prepare('update profiles set password_hash = ? where id = ?').run(hash, id);
+    }
     upsertPresence.run(id, createdAt);
   }
-  console.log('[usagi-chat] Seeded profiles for ybkim, yelin');
+
+  // Remove old smoke-test spam.
+  db.prepare(`delete from messages where body like 'hello from%'`).run();
+  console.log('[usagi-chat] profiles ready (admin=ybkim)');
 }
 
 seedUsers();
@@ -179,6 +186,7 @@ function classifyMedia(mime, forced) {
   if (m.startsWith('audio/') || m === 'video/webm') return 'voice';
   return 'file';
 }
+
 /** @type {Map<string, Set<import('ws').WebSocket>>} */
 const socketsByUser = new Map();
 
@@ -188,12 +196,18 @@ function authUser(req) {
   if (!token) return null;
   const row = db
     .prepare(
-      `select p.id, p.login_id, p.display_name
+      `select p.id, p.login_id, p.display_name, p.is_admin
        from sessions s join profiles p on p.id = s.user_id
        where s.token = ?`
     )
     .get(token);
-  return row || null;
+  if (!row) return null;
+  return {
+    id: row.id,
+    login_id: row.login_id,
+    display_name: row.display_name,
+    is_admin: Boolean(row.is_admin) || row.login_id === ADMIN_LOGIN_ID,
+  };
 }
 
 function requireAuth(req, res, next) {
@@ -206,14 +220,12 @@ function requireAuth(req, res, next) {
   next();
 }
 
-function peerOf(loginId) {
-  return loginId === 'ybkim' ? 'yelin' : 'ybkim';
-}
-
-function getPeerProfile(loginId) {
-  return db
-    .prepare('select id, login_id, display_name from profiles where login_id = ?')
-    .get(peerOf(loginId));
+function requireAdmin(req, res, next) {
+  if (!req.user?.is_admin) {
+    res.status(403).json({ error: 'admin only' });
+    return;
+  }
+  next();
 }
 
 function presencePayload(userId) {
@@ -236,7 +248,6 @@ function publicBase(req) {
   }
   const xfProto = req.get('x-forwarded-proto');
   const xfHost = req.get('x-forwarded-host');
-  // Host only (no path). Path prefix comes from PUBLIC_BASE env when proxied.
   if (xfProto && xfHost && xfHost.indexOf('/') === -1) {
     return `${xfProto}://${xfHost}`.replace(/\/$/, '');
   }
@@ -282,6 +293,7 @@ function publicMessage(row, req) {
   return {
     id: row.id,
     sender_id: row.sender_id,
+    recipient_id: row.recipient_id || null,
     body: row.body,
     kind: row.kind,
     sticker_id: row.sticker_id,
@@ -294,10 +306,28 @@ function publicMessage(row, req) {
   };
 }
 
-function broadcast(event, payload, exceptUserId = null) {
+function publicUser(row) {
+  const presence = presencePayload(row.id);
+  return {
+    id: row.id,
+    login_id: row.login_id,
+    display_name: row.display_name,
+    is_admin: Boolean(row.is_admin) || row.login_id === ADMIN_LOGIN_ID,
+    online: presence.online,
+    last_seen_at: presence.last_seen_at,
+  };
+}
+
+function getProfileById(id) {
+  return db
+    .prepare('select id, login_id, display_name, is_admin from profiles where id = ?')
+    .get(id);
+}
+
+function broadcast(event, payload, onlyUserIds = null) {
   const data = JSON.stringify({ event, payload });
   for (const [userId, set] of socketsByUser.entries()) {
-    if (exceptUserId && userId === exceptUserId) continue;
+    if (onlyUserIds && !onlyUserIds.includes(userId)) continue;
     for (const ws of set) {
       if (ws.readyState === 1) ws.send(data);
     }
@@ -313,6 +343,15 @@ function setPresence(userId, online) {
   broadcast('presence.updated', { user_id: userId, ...presencePayload(userId) });
 }
 
+function listUsersExcept(userId) {
+  return db
+    .prepare(
+      `select id, login_id, display_name, is_admin from profiles where id != ? order by login_id asc`
+    )
+    .all(userId)
+    .map(publicUser);
+}
+
 app.get('/health', (_req, res) => {
   res.json({ ok: true });
 });
@@ -322,13 +361,7 @@ app.post('/auth/login', (req, res) => {
     .trim()
     .toLowerCase();
   const password = String(req.body?.password || '');
-  if (!ALLOWED_LOGIN_IDS.has(loginId)) {
-    res.status(401).json({ error: 'invalid credentials' });
-    return;
-  }
-  const user = db
-    .prepare('select * from profiles where login_id = ?')
-    .get(loginId);
+  const user = db.prepare('select * from profiles where login_id = ?').get(loginId);
   if (!user || !bcrypt.compareSync(password, user.password_hash)) {
     res.status(401).json({ error: 'invalid credentials' });
     return;
@@ -340,13 +373,16 @@ app.post('/auth/login', (req, res) => {
     nowIso()
   );
   setPresence(user.id, true);
-  const peer = getPeerProfile(user.login_id);
+  const me = {
+    id: user.id,
+    login_id: user.login_id,
+    display_name: user.display_name,
+    is_admin: Boolean(user.is_admin) || user.login_id === ADMIN_LOGIN_ID,
+  };
   res.json({
     token,
-    user: { id: user.id, login_id: user.login_id, display_name: user.display_name },
-    peer: peer
-      ? { id: peer.id, login_id: peer.login_id, display_name: peer.display_name }
-      : null,
+    user: me,
+    users: listUsersExcept(user.id),
   });
 });
 
@@ -362,44 +398,86 @@ app.post('/auth/logout', requireAuth, (req, res) => {
 });
 
 app.get('/me', requireAuth, (req, res) => {
-  const peer = getPeerProfile(req.user.login_id);
   res.json({
     user: req.user,
-    peer: peer
-      ? {
-          id: peer.id,
-          login_id: peer.login_id,
-          display_name: peer.display_name,
-          presence: presencePayload(peer.id),
-        }
-      : null,
+    users: listUsersExcept(req.user.id),
   });
+});
+
+app.get('/users', requireAuth, (req, res) => {
+  res.json({ users: listUsersExcept(req.user.id) });
+});
+
+app.post('/admin/users', requireAuth, requireAdmin, (req, res) => {
+  const loginId = String(req.body?.login_id || '')
+    .trim()
+    .toLowerCase();
+  const password = String(req.body?.password || '');
+  const displayName = String(req.body?.display_name || loginId).trim() || loginId;
+  if (!/^[a-z0-9._-]{2,32}$/.test(loginId)) {
+    res.status(400).json({ error: 'invalid login_id' });
+    return;
+  }
+  if (password.length < 4) {
+    res.status(400).json({ error: 'password too short' });
+    return;
+  }
+  const exists = db.prepare('select id from profiles where login_id = ?').get(loginId);
+  if (exists) {
+    res.status(409).json({ error: 'login_id already exists' });
+    return;
+  }
+  const id = uuidv4();
+  const createdAt = nowIso();
+  db.prepare(
+    `insert into profiles (id, login_id, display_name, password_hash, is_admin, created_at)
+     values (?, ?, ?, ?, 0, ?)`
+  ).run(id, loginId, displayName, bcrypt.hashSync(password, 10), createdAt);
+  db.prepare(
+    `insert into presence (user_id, online, last_seen_at) values (?, 0, ?)`
+  ).run(id, createdAt);
+  const user = publicUser(getProfileById(id));
+  broadcast('users.updated', { user });
+  res.status(201).json({ user });
 });
 
 app.post('/presence/heartbeat', requireAuth, (req, res) => {
   setPresence(req.user.id, true);
-  const peer = getPeerProfile(req.user.login_id);
   res.json({
     ok: true,
-    peer_presence: peer ? presencePayload(peer.id) : { online: false },
+    users: listUsersExcept(req.user.id),
   });
 });
 
 app.get('/messages', requireAuth, (req, res) => {
+  const peerId = String(req.query.peer_id || '');
+  if (!peerId || !getProfileById(peerId)) {
+    res.status(400).json({ error: 'peer_id required' });
+    return;
+  }
   const after = req.query.after || '';
+  const sql = after
+    ? `select * from messages
+       where recipient_id is not null
+         and ((sender_id = ? and recipient_id = ?) or (sender_id = ? and recipient_id = ?))
+         and created_at > ?
+       order by created_at asc, id asc limit 300`
+    : `select * from messages
+       where recipient_id is not null
+         and ((sender_id = ? and recipient_id = ?) or (sender_id = ? and recipient_id = ?))
+       order by created_at asc, id asc limit 500`;
   const rows = after
-    ? db
-        .prepare(
-          `select * from messages where created_at > ? order by created_at asc, id asc limit 200`
-        )
-        .all(String(after))
-    : db
-        .prepare(`select * from messages order by created_at asc, id asc limit 500`)
-        .all();
+    ? db.prepare(sql).all(req.user.id, peerId, peerId, req.user.id, String(after))
+    : db.prepare(sql).all(req.user.id, peerId, peerId, req.user.id);
   res.json({ messages: rows.map((row) => publicMessage(row, req)) });
 });
 
 app.post('/messages', requireAuth, (req, res) => {
+  const peerId = String(req.body?.peer_id || req.body?.recipient_id || '');
+  if (!peerId || !getProfileById(peerId)) {
+    res.status(400).json({ error: 'peer_id required' });
+    return;
+  }
   const rawKind = String(req.body?.kind || 'text');
   const allowed = new Set(['text', 'sticker', 'image', 'file', 'voice']);
   const kind = allowed.has(rawKind) ? rawKind : 'text';
@@ -438,7 +516,8 @@ app.post('/messages', requireAuth, (req, res) => {
   const row = {
     id: uuidv4(),
     sender_id: req.user.id,
-    body: kind === 'text' ? body.trim() : body.trim(),
+    recipient_id: peerId,
+    body: body.trim(),
     kind,
     sticker_id: kind === 'sticker' ? stickerId : null,
     file_id: kind === 'image' || kind === 'file' || kind === 'voice' ? fileId : null,
@@ -447,33 +526,37 @@ app.post('/messages', requireAuth, (req, res) => {
     read_at: null,
   };
   db.prepare(
-    `insert into messages (id, sender_id, body, kind, sticker_id, file_id, client_msg_id, created_at, read_at)
-     values (@id, @sender_id, @body, @kind, @sticker_id, @file_id, @client_msg_id, @created_at, @read_at)`
+    `insert into messages
+      (id, sender_id, recipient_id, body, kind, sticker_id, file_id, client_msg_id, created_at, read_at)
+     values
+      (@id, @sender_id, @recipient_id, @body, @kind, @sticker_id, @file_id, @client_msg_id, @created_at, @read_at)`
   ).run(row);
 
   const message = publicMessage(row, req);
-  broadcast('message.new', { message });
+  broadcast('message.new', { message }, [req.user.id, peerId]);
   res.status(201).json({ message });
 });
 
 app.post('/messages/read', requireAuth, (req, res) => {
-  const peer = getPeerProfile(req.user.login_id);
-  if (!peer) {
+  const peerId = String(req.body?.peer_id || '');
+  if (!peerId) {
     res.json({ ok: true });
     return;
   }
   const at = nowIso();
   db.prepare(
-    `update messages set read_at = ? where sender_id = ? and read_at is null`
-  ).run(at, peer.id);
-  broadcast('read.updated', { reader_id: req.user.id, read_at: at });
+    `update messages set read_at = ?
+     where sender_id = ? and recipient_id = ? and read_at is null`
+  ).run(at, peerId, req.user.id);
+  broadcast('read.updated', { reader_id: req.user.id, peer_id: peerId, read_at: at }, [
+    req.user.id,
+    peerId,
+  ]);
   res.json({ ok: true, read_at: at });
 });
 
 app.get('/stickers', requireAuth, (req, res) => {
-  const rows = db
-    .prepare('select * from stickers order by created_at asc')
-    .all();
+  const rows = db.prepare('select * from stickers order by created_at asc').all();
   res.json({ stickers: rows.map((row) => publicSticker(row, req)) });
 });
 
@@ -515,6 +598,11 @@ app.post('/media', requireAuth, (req, res) => {
       res.status(400).json({ error: 'file required' });
       return;
     }
+    const peerId = String(req.body?.peer_id || '');
+    if (!peerId || !getProfileById(peerId)) {
+      res.status(400).json({ error: 'peer_id required' });
+      return;
+    }
     const mediaKind = classifyMedia(req.file.mimetype, req.body?.media_kind);
     const row = {
       id: uuidv4(),
@@ -531,25 +619,27 @@ app.post('/media', requireAuth, (req, res) => {
        values (@id, @uploader_id, @name, @mime_type, @size_bytes, @storage_path, @media_kind, @created_at)`
     ).run(row);
 
-    const clientMsgId = String(req.body?.client_msg_id || uuidv4());
     const messageRow = {
       id: uuidv4(),
       sender_id: req.user.id,
+      recipient_id: peerId,
       body: String(req.body?.body || row.name).slice(0, 2000),
       kind: mediaKind,
       sticker_id: null,
       file_id: row.id,
-      client_msg_id: clientMsgId,
+      client_msg_id: String(req.body?.client_msg_id || uuidv4()),
       created_at: nowIso(),
       read_at: null,
     };
     db.prepare(
-      `insert into messages (id, sender_id, body, kind, sticker_id, file_id, client_msg_id, created_at, read_at)
-       values (@id, @sender_id, @body, @kind, @sticker_id, @file_id, @client_msg_id, @created_at, @read_at)`
+      `insert into messages
+        (id, sender_id, recipient_id, body, kind, sticker_id, file_id, client_msg_id, created_at, read_at)
+       values
+        (@id, @sender_id, @recipient_id, @body, @kind, @sticker_id, @file_id, @client_msg_id, @created_at, @read_at)`
     ).run(messageRow);
 
     const message = publicMessage(messageRow, req);
-    broadcast('message.new', { message });
+    broadcast('message.new', { message }, [req.user.id, peerId]);
     res.status(201).json({ file: publicFile(row, req), message });
   });
 });
@@ -566,7 +656,7 @@ wss.on('connection', (ws, req) => {
   const token = url.searchParams.get('token') || '';
   const session = db
     .prepare(
-      `select p.id, p.login_id, p.display_name
+      `select p.id, p.login_id, p.display_name, p.is_admin
        from sessions s join profiles p on p.id = s.user_id
        where s.token = ?`
     )
@@ -589,9 +679,7 @@ wss.on('connection', (ws, req) => {
     const stillSessions = db
       .prepare('select count(*) as c from sessions where user_id = ?')
       .get(session.id).c;
-    const stillSockets = socketsByUser.has(session.id);
-    if (!stillSockets) {
-      // mark offline after grace; heartbeat can revive
+    if (!socketsByUser.has(session.id)) {
       setPresence(session.id, stillSessions > 0);
     }
   });

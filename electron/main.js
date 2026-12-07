@@ -1111,9 +1111,44 @@ ipcMain.handle('chat:uploadSticker', async (_event, payload) => {
     const form = new FormData();
     form.append('file', new Blob([bytes], { type: mime }), filename);
     form.append('label', label);
-    const headers = {};
-    if (payload?.token) headers.Authorization = `Bearer ${payload.token}`;
     const { res, data } = await chatFetch('/stickers', {
+      method: 'POST',
+      token: payload?.token,
+      formData: form,
+    });
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, status: res.status, data };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err && err.message ? err.message : 'upload failed',
+    };
+  }
+});
+
+ipcMain.handle('chat:uploadMedia', async (_event, payload) => {
+  try {
+    const bytes = Array.isArray(payload?.bytes) ? Buffer.from(payload.bytes) : null;
+    if (!bytes || !bytes.length) {
+      return { ok: false, error: 'file required' };
+    }
+    if (!payload?.peer_id) {
+      return { ok: false, error: 'peer_id required' };
+    }
+    const filename = String(payload?.filename || 'file');
+    const mime = String(payload?.mime || 'application/octet-stream');
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type: mime }), filename);
+    form.append('peer_id', String(payload.peer_id));
+    form.append('name', filename);
+    if (payload?.media_kind) form.append('media_kind', String(payload.media_kind));
+    form.append(
+      'client_msg_id',
+      String(payload?.client_msg_id || `c-${Date.now()}-${Math.random().toString(16).slice(2)}`)
+    );
+    const { res, data } = await chatFetch('/media', {
       method: 'POST',
       token: payload?.token,
       formData: form,

@@ -81,32 +81,9 @@ export function setToken(token, { persist } = {}) {
   }
 }
 
-async function request(path, options = {}) {
+async function requestDirect(path, options = {}) {
   const method = options.method || 'GET';
   const token = getToken();
-
-  if (bridge?.chatRequest && !(options.body instanceof FormData)) {
-    const result = await bridge.chatRequest({
-      path,
-      method,
-      token,
-      jsonBody:
-        typeof options.body === 'string'
-          ? options.body
-          : options.body
-            ? JSON.stringify(options.body)
-            : method === 'GET' || method === 'HEAD'
-              ? null
-              : '{}',
-    });
-    if (!result?.ok) {
-      const err = new Error(result?.error || `HTTP ${result?.status || 0}`);
-      err.status = result?.status;
-      throw err;
-    }
-    return result.data;
-  }
-
   const base = getChatBaseUrl();
   const headers = { ...(options.headers || {}) };
   if (!(options.body instanceof FormData)) {
@@ -122,6 +99,44 @@ async function request(path, options = {}) {
     throw err;
   }
   return data;
+}
+
+async function request(path, options = {}) {
+  const method = options.method || 'GET';
+  const token = getToken();
+
+  if (bridge?.chatRequest && !(options.body instanceof FormData)) {
+    try {
+      const result = await bridge.chatRequest({
+        path,
+        method,
+        token,
+        jsonBody:
+          typeof options.body === 'string'
+            ? options.body
+            : options.body
+              ? JSON.stringify(options.body)
+              : method === 'GET' || method === 'HEAD'
+                ? null
+                : '{}',
+      });
+      if (!result?.ok) {
+        // status 0 = main-process network failure; retry via Chromium renderer fetch
+        if (!result?.status) {
+          return await requestDirect(path, options);
+        }
+        const err = new Error(result?.error || `HTTP ${result?.status || 0}`);
+        err.status = result?.status;
+        throw err;
+      }
+      return result.data;
+    } catch (err) {
+      if (err?.status) throw err;
+      return await requestDirect(path, options);
+    }
+  }
+
+  return requestDirect(path, options);
 }
 
 export async function login(loginId, password, { persist } = {}) {

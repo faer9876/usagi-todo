@@ -1,4 +1,14 @@
-const { app, BrowserWindow, ipcMain, Notification, nativeImage, shell, dialog, net } = require('electron');
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Notification,
+  nativeImage,
+  shell,
+  dialog,
+  net,
+  session,
+} = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -1403,7 +1413,13 @@ function chatFetch(pathName, { method = 'GET', token, jsonBody, formData } = {})
     }, 20000);
 
     try {
-      req = net.request({ url, method });
+      // Use Chromium session so Windows system/proxy settings apply (Node fetch often ignores them).
+      req = net.request({
+        url,
+        method,
+        session: session.defaultSession,
+        redirect: 'follow',
+      });
     } catch (err) {
       finish(err);
       return;
@@ -1413,10 +1429,11 @@ function chatFetch(pathName, { method = 'GET', token, jsonBody, formData } = {})
     req.setHeader('User-Agent', 'UsagiTodo-Electron');
     if (token) req.setHeader('Authorization', `Bearer ${token}`);
 
-    let body;
+    let bodyBuf = null;
     if (jsonBody != null && method !== 'GET' && method !== 'HEAD') {
+      bodyBuf = Buffer.from(String(jsonBody), 'utf8');
       req.setHeader('Content-Type', 'application/json');
-      body = String(jsonBody);
+      req.setHeader('Content-Length', String(bodyBuf.length));
     }
 
     const chunks = [];
@@ -1448,7 +1465,7 @@ function chatFetch(pathName, { method = 'GET', token, jsonBody, formData } = {})
     req.on('abort', () => finish(new Error('request aborted')));
 
     try {
-      if (body) req.write(body);
+      if (bodyBuf) req.write(bodyBuf);
       req.end();
     } catch (err) {
       finish(err);

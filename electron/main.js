@@ -432,6 +432,10 @@ function normalizeSettings(raw) {
     autoLaunch: parsed.autoLaunch === false ? false : true,
     footerText,
     footerMarquee: parsed.footerMarquee === false ? false : true,
+    chatUrl:
+      typeof parsed.chatUrl === 'string' && parsed.chatUrl.trim()
+        ? parsed.chatUrl.trim().replace(/\/$/, '')
+        : '',
     lastRepeatReactivateDate:
       typeof parsed.lastRepeatReactivateDate === 'string'
         ? parsed.lastRepeatReactivateDate
@@ -1029,10 +1033,39 @@ ipcMain.handle('app:setFooterSettings', (_event, payload) => {
   };
 });
 
-const CHAT_BASE_URL = (process.env.USAGI_CHAT_URL || 'http://192.168.0.55:8787').replace(
-  /\/$/,
-  ''
-);
+function getChatBaseUrl() {
+  const settings = readSettings();
+  const fromSettings =
+    settings && typeof settings.chatUrl === 'string' ? settings.chatUrl.trim() : '';
+  const fromEnv =
+    typeof process.env.USAGI_CHAT_URL === 'string' ? process.env.USAGI_CHAT_URL.trim() : '';
+  return (fromSettings || fromEnv || 'https://ybkim.anymate.co.kr/usagi-chat').replace(
+    /\/$/,
+    ''
+  );
+}
+
+async function chatFetch(pathName, { method = 'GET', token, jsonBody, formData } = {}) {
+  const base = getChatBaseUrl();
+  const headers = { Accept: 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  let body;
+  if (formData) {
+    body = formData;
+  } else if (jsonBody != null && method !== 'GET' && method !== 'HEAD') {
+    headers['Content-Type'] = 'application/json';
+    body = String(jsonBody);
+  }
+  const res = await fetch(`${base}${pathName}`, { method, headers, body });
+  const text = await res.text();
+  let data = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { raw: text };
+  }
+  return { res, data, base };
+}
 
 ipcMain.handle('chat:request', async (_event, payload) => {
   try {
@@ -1041,30 +1074,27 @@ ipcMain.handle('chat:request', async (_event, payload) => {
       return { ok: false, status: 400, error: 'invalid path' };
     }
     const method = String(payload?.method || 'GET').toUpperCase();
-    const headers = { Accept: 'application/json' };
-    if (payload?.token) headers.Authorization = `Bearer ${payload.token}`;
-    let body;
-    if (payload?.jsonBody != null && method !== 'GET' && method !== 'HEAD') {
-      headers['Content-Type'] = 'application/json';
-      body = String(payload.jsonBody);
-    }
-    const res = await fetch(`${CHAT_BASE_URL}${pathName}`, { method, headers, body });
-    const text = await res.text();
-    let data = {};
-    try {
-      data = text ? JSON.parse(text) : {};
-    } catch {
-      data = { error: text || 'invalid json' };
-    }
+    const { res, data, base } = await chatFetch(pathName, {
+      method,
+      token: payload?.token,
+      jsonBody: payload?.jsonBody,
+    });
     if (!res.ok) {
-      return { ok: false, status: res.status, error: data.error || `HTTP ${res.status}`, data };
+      return {
+        ok: false,
+        status: res.status,
+        error: data.error || `HTTP ${res.status}`,
+        data,
+        base,
+      };
     }
-    return { ok: true, status: res.status, data };
+    return { ok: true, status: res.status, data, base };
   } catch (err) {
+    const cause = err && err.cause && err.cause.message ? err.cause.message : '';
     return {
       ok: false,
       status: 0,
-      error: err && err.message ? err.message : 'chat server unreachable',
+      error: `채팅 서버 연결 실패 (${getChatBaseUrl()})${cause ? `: ${cause}` : err && err.message ? `: ${err.message}` : ''}`,
     };
   }
 });
@@ -1083,12 +1113,11 @@ ipcMain.handle('chat:uploadSticker', async (_event, payload) => {
     form.append('label', label);
     const headers = {};
     if (payload?.token) headers.Authorization = `Bearer ${payload.token}`;
-    const res = await fetch(`${CHAT_BASE_URL}/stickers`, {
+    const { res, data } = await chatFetch('/stickers', {
       method: 'POST',
-      headers,
-      body: form,
+      token: payload?.token,
+      formData: form,
     });
-    const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       return { ok: false, status: res.status, error: data.error || `HTTP ${res.status}` };
     }

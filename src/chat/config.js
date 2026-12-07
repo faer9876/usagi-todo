@@ -1,4 +1,4 @@
-const DEFAULT_CHAT_URL = 'http://192.168.0.55:8787';
+const DEFAULT_CHAT_URL = 'https://ybkim.anymate.co.kr/usagi-chat';
 
 export function getChatBaseUrl() {
   const fromEnv = import.meta.env?.VITE_CHAT_URL;

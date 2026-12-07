@@ -19,11 +19,14 @@ const PORT = Number(process.env.USAGI_CHAT_PORT || 8787);
 const HOST = process.env.USAGI_CHAT_HOST || '0.0.0.0';
 const DATA_DIR = path.join(__dirname, 'data');
 const STICKER_DIR = path.join(DATA_DIR, 'stickers');
+const FILES_DIR = path.join(DATA_DIR, 'files');
 const DB_PATH = path.join(DATA_DIR, 'chat.sqlite');
 const ONLINE_MS = 45 * 1000;
 const ALLOWED_LOGIN_IDS = new Set(['ybkim', 'yelin']);
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
 
 fs.mkdirSync(STICKER_DIR, { recursive: true });
+fs.mkdirSync(FILES_DIR, { recursive: true });
 
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
@@ -52,12 +55,23 @@ db.exec(`
     storage_path text not null,
     created_at text not null
   );
+  create table if not exists files (
+    id text primary key,
+    uploader_id text not null references profiles(id) on delete cascade,
+    name text not null,
+    mime_type text not null,
+    size_bytes integer not null,
+    storage_path text not null,
+    media_kind text not null,
+    created_at text not null
+  );
   create table if not exists messages (
     id text primary key,
     sender_id text not null references profiles(id) on delete cascade,
     body text not null default '',
     kind text not null,
     sticker_id text,
+    file_id text,
     client_msg_id text not null,
     created_at text not null,
     read_at text,
@@ -65,6 +79,11 @@ db.exec(`
   );
 `);
 
+try {
+  db.exec('alter table messages add column file_id text');
+} catch {
+  /* already exists */
+}
 function nowIso() {
   return new Date().toISOString();
 }
@@ -121,11 +140,13 @@ function seedUsers() {
 seedUsers();
 
 const app = express();
+app.set('trust proxy', true);
 app.use(cors());
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '2mb' }));
 app.use('/stickers', express.static(STICKER_DIR));
+app.use('/files', express.static(FILES_DIR));
 
-const upload = multer({
+const stickerUpload = multer({
   storage: multer.diskStorage({
     destination: (_req, _file, cb) => cb(null, STICKER_DIR),
     filename: (_req, file, cb) => {
@@ -140,6 +161,24 @@ const upload = multer({
   },
 });
 
+const mediaUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, FILES_DIR),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '';
+      cb(null, `${uuidv4()}${ext}`);
+    },
+  }),
+  limits: { fileSize: MAX_FILE_BYTES },
+});
+
+function classifyMedia(mime, forced) {
+  if (forced === 'voice' || forced === 'image' || forced === 'file') return forced;
+  const m = String(mime || '').toLowerCase();
+  if (m.startsWith('image/')) return 'image';
+  if (m.startsWith('audio/') || m === 'video/webm') return 'voice';
+  return 'file';
+}
 /** @type {Map<string, Set<import('ws').WebSocket>>} */
 const socketsByUser = new Map();
 
@@ -190,13 +229,41 @@ function presencePayload(userId) {
   };
 }
 
+function publicBase(req) {
+  const fromEnv = process.env.USAGI_CHAT_PUBLIC_BASE;
+  if (fromEnv && String(fromEnv).trim()) {
+    return String(fromEnv).trim().replace(/\/$/, '');
+  }
+  const xfProto = req.get('x-forwarded-proto');
+  const xfHost = req.get('x-forwarded-host');
+  // Host only (no path). Path prefix comes from PUBLIC_BASE env when proxied.
+  if (xfProto && xfHost && xfHost.indexOf('/') === -1) {
+    return `${xfProto}://${xfHost}`.replace(/\/$/, '');
+  }
+  return `${req.protocol}://${req.get('host')}`;
+}
+
 function publicSticker(row, req) {
-  const base = `${req.protocol}://${req.get('host')}`;
+  const base = publicBase(req);
   return {
     id: row.id,
     owner_id: row.owner_id,
     label: row.label,
     url: `${base}/stickers/${row.storage_path}`,
+    created_at: row.created_at,
+  };
+}
+
+function publicFile(row, req) {
+  if (!row) return null;
+  const base = publicBase(req);
+  return {
+    id: row.id,
+    name: row.name,
+    mime_type: row.mime_type,
+    size_bytes: row.size_bytes,
+    media_kind: row.media_kind,
+    url: `${base}/files/${row.storage_path}`,
     created_at: row.created_at,
   };
 }
@@ -207,6 +274,11 @@ function publicMessage(row, req) {
     const s = db.prepare('select * from stickers where id = ?').get(row.sticker_id);
     if (s) sticker = publicSticker(s, req);
   }
+  let file = null;
+  if (row.file_id) {
+    const f = db.prepare('select * from files where id = ?').get(row.file_id);
+    if (f) file = publicFile(f, req);
+  }
   return {
     id: row.id,
     sender_id: row.sender_id,
@@ -214,6 +286,8 @@ function publicMessage(row, req) {
     kind: row.kind,
     sticker_id: row.sticker_id,
     sticker,
+    file_id: row.file_id || null,
+    file,
     client_msg_id: row.client_msg_id,
     created_at: row.created_at,
     read_at: row.read_at,
@@ -326,10 +400,13 @@ app.get('/messages', requireAuth, (req, res) => {
 });
 
 app.post('/messages', requireAuth, (req, res) => {
-  const kind = req.body?.kind === 'sticker' ? 'sticker' : 'text';
+  const rawKind = String(req.body?.kind || 'text');
+  const allowed = new Set(['text', 'sticker', 'image', 'file', 'voice']);
+  const kind = allowed.has(rawKind) ? rawKind : 'text';
   const body = String(req.body?.body || '').slice(0, 2000);
   const clientMsgId = String(req.body?.client_msg_id || uuidv4());
   const stickerId = req.body?.sticker_id ? String(req.body.sticker_id) : null;
+  const fileId = req.body?.file_id ? String(req.body.file_id) : null;
 
   if (kind === 'text' && !body.trim()) {
     res.status(400).json({ error: 'empty message' });
@@ -339,6 +416,13 @@ app.post('/messages', requireAuth, (req, res) => {
     const sticker = db.prepare('select id from stickers where id = ?').get(stickerId);
     if (!sticker) {
       res.status(400).json({ error: 'sticker not found' });
+      return;
+    }
+  }
+  if (kind === 'image' || kind === 'file' || kind === 'voice') {
+    const file = db.prepare('select * from files where id = ?').get(fileId);
+    if (!file) {
+      res.status(400).json({ error: 'file not found' });
       return;
     }
   }
@@ -354,16 +438,17 @@ app.post('/messages', requireAuth, (req, res) => {
   const row = {
     id: uuidv4(),
     sender_id: req.user.id,
-    body: kind === 'text' ? body.trim() : '',
+    body: kind === 'text' ? body.trim() : body.trim(),
     kind,
     sticker_id: kind === 'sticker' ? stickerId : null,
+    file_id: kind === 'image' || kind === 'file' || kind === 'voice' ? fileId : null,
     client_msg_id: clientMsgId,
     created_at: nowIso(),
     read_at: null,
   };
   db.prepare(
-    `insert into messages (id, sender_id, body, kind, sticker_id, client_msg_id, created_at, read_at)
-     values (@id, @sender_id, @body, @kind, @sticker_id, @client_msg_id, @created_at, @read_at)`
+    `insert into messages (id, sender_id, body, kind, sticker_id, file_id, client_msg_id, created_at, read_at)
+     values (@id, @sender_id, @body, @kind, @sticker_id, @file_id, @client_msg_id, @created_at, @read_at)`
   ).run(row);
 
   const message = publicMessage(row, req);
@@ -393,7 +478,7 @@ app.get('/stickers', requireAuth, (req, res) => {
 });
 
 app.post('/stickers', requireAuth, (req, res) => {
-  upload.single('file')(req, res, (err) => {
+  stickerUpload.single('file')(req, res, (err) => {
     if (err) {
       res.status(400).json({ error: err.message || 'upload failed' });
       return;
@@ -417,6 +502,55 @@ app.post('/stickers', requireAuth, (req, res) => {
     const sticker = publicSticker(row, req);
     broadcast('sticker.new', { sticker });
     res.status(201).json({ sticker });
+  });
+});
+
+app.post('/media', requireAuth, (req, res) => {
+  mediaUpload.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err.message || 'upload failed' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'file required' });
+      return;
+    }
+    const mediaKind = classifyMedia(req.file.mimetype, req.body?.media_kind);
+    const row = {
+      id: uuidv4(),
+      uploader_id: req.user.id,
+      name: String(req.body?.name || req.file.originalname || 'file').slice(0, 180),
+      mime_type: req.file.mimetype || 'application/octet-stream',
+      size_bytes: req.file.size || 0,
+      storage_path: req.file.filename,
+      media_kind: mediaKind,
+      created_at: nowIso(),
+    };
+    db.prepare(
+      `insert into files (id, uploader_id, name, mime_type, size_bytes, storage_path, media_kind, created_at)
+       values (@id, @uploader_id, @name, @mime_type, @size_bytes, @storage_path, @media_kind, @created_at)`
+    ).run(row);
+
+    const clientMsgId = String(req.body?.client_msg_id || uuidv4());
+    const messageRow = {
+      id: uuidv4(),
+      sender_id: req.user.id,
+      body: String(req.body?.body || row.name).slice(0, 2000),
+      kind: mediaKind,
+      sticker_id: null,
+      file_id: row.id,
+      client_msg_id: clientMsgId,
+      created_at: nowIso(),
+      read_at: null,
+    };
+    db.prepare(
+      `insert into messages (id, sender_id, body, kind, sticker_id, file_id, client_msg_id, created_at, read_at)
+       values (@id, @sender_id, @body, @kind, @sticker_id, @file_id, @client_msg_id, @created_at, @read_at)`
+    ).run(messageRow);
+
+    const message = publicMessage(messageRow, req);
+    broadcast('message.new', { message });
+    res.status(201).json({ file: publicFile(row, req), message });
   });
 });
 

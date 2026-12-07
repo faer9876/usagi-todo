@@ -45,6 +45,8 @@ function resolveMediaUrl(url) {
 export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
   const els = {
     openBtn: document.getElementById('chatOpenBtn'),
+    workspace: document.getElementById('appWorkspace'),
+    shell: document.getElementById('appShell'),
     panel: document.getElementById('chatPanel'),
     panelTitle: document.getElementById('chatPanelTitle'),
     closeBtn: document.getElementById('chatCloseBtn'),
@@ -481,16 +483,26 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     startPolling();
   }
 
+  function setChatDocked(open) {
+    els.workspace?.classList.toggle('chat-open', open);
+    els.shell?.classList.toggle('chat-open', open);
+    els.panel?.classList.toggle('open', open);
+    const bridge = window.usagiTodo;
+    if (bridge?.setChatOpen) {
+      bridge.setChatOpen(Boolean(open)).catch?.(() => {});
+    }
+  }
+
   function openPanel() {
     panelOpen = true;
-    els.panel?.classList.add('open');
+    setChatDocked(true);
     if (!peer) showUsers();
     refreshUsers().catch(() => {});
   }
 
   function closePanel() {
     panelOpen = false;
-    els.panel?.classList.remove('open');
+    setChatDocked(false);
     els.stickerPanel?.classList.remove('open');
     els.stickerBtn?.classList.remove('is-active');
   }

@@ -1316,6 +1316,33 @@ async function checkForUpdate() {
 
 ipcMain.handle('app:getVersion', () => app.getVersion());
 
+let chatCompactBounds = null;
+
+ipcMain.handle('app:setChatOpen', (_event, open) => {
+  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
+  const wantOpen = Boolean(open);
+  const bounds = mainWindow.getBounds();
+  const dockedMinWidth = 780;
+  if (wantOpen) {
+    if (bounds.width < dockedMinWidth) {
+      chatCompactBounds = { ...bounds };
+      mainWindow.setBounds({
+        ...bounds,
+        width: dockedMinWidth,
+      });
+    }
+  } else if (chatCompactBounds && bounds.width >= dockedMinWidth) {
+    const restore = chatCompactBounds;
+    chatCompactBounds = null;
+    mainWindow.setBounds({
+      ...bounds,
+      width: Math.max(360, restore.width),
+      x: restore.x,
+    });
+  }
+  return { ok: true, open: wantOpen };
+});
+
 ipcMain.handle('app:getAutoLaunch', () => {
   const settings = readSettings();
   const exePath = getLaunchExePath();

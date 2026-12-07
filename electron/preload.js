@@ -29,6 +29,7 @@ contextBridge.exposeInMainWorld('usagiTodo', {
     ipcRenderer.on('notify:clicked', handler);
     return () => ipcRenderer.removeListener('notify:clicked', handler);
   },
+  setChatOpen: (open) => ipcRenderer.invoke('app:setChatOpen', Boolean(open)),
   chatRequest: (payload) => ipcRenderer.invoke('chat:request', payload),
   chatUploadSticker: (payload) => ipcRenderer.invoke('chat:uploadSticker', payload),
   chatUploadMedia: (payload) => ipcRenderer.invoke('chat:uploadMedia', payload),

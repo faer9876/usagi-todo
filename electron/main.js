@@ -171,20 +171,19 @@ function getBundledIconPath() {
   return null;
 }
 
+/** User-supplied icon beside the exe / assets folder (not the bundled default). */
 function getCustomIconPath() {
-  return (
-    findAssetFile([
-      'icon.png',
-      'icon.ico',
-      'icon.jpg',
-      'icon.jpeg',
-      'icon.webp',
-      'logo.png',
-      'logo.jpg',
-      'logo.jpeg',
-      'logo.webp',
-    ]) || getBundledIconPath()
-  );
+  return findAssetFile([
+    'icon.png',
+    'icon.ico',
+    'icon.jpg',
+    'icon.jpeg',
+    'icon.webp',
+    'logo.png',
+    'logo.jpg',
+    'logo.jpeg',
+    'logo.webp',
+  ]);
 }
 
 function getStableIconDir() {
@@ -221,35 +220,55 @@ function buildIcoFromImage(img) {
   return Buffer.concat([header, entries, ...pngs]);
 }
 
-/** Copy user icon to a stable path so taskbar pin keeps it after relaunch. */
+function writeStableIconFromSource(source, pngPath, icoPath) {
+  if (!source) return null;
+  try {
+    if (path.extname(source).toLowerCase() === '.ico') {
+      fs.copyFileSync(source, icoPath);
+      return icoPath;
+    }
+    const img = nativeImage.createFromPath(source);
+    if (!img.isEmpty()) {
+      fs.writeFileSync(
+        pngPath,
+        img.resize({ width: 256, height: 256, quality: 'best' }).toPNG()
+      );
+      fs.writeFileSync(icoPath, buildIcoFromImage(img));
+      return icoPath;
+    }
+    return source;
+  } catch {
+    return source;
+  }
+}
+
+/**
+ * Taskbar/window icon priority:
+ * 1) user image beside exe (or just uploaded)
+ * 2) previously saved user icon in userData
+ * 3) bundled 뿌릿 default (exe first run only)
+ */
 function ensureStableAppIcon() {
-  const source = getCustomIconPath();
   const dir = getStableIconDir();
   const pngPath = path.join(dir, 'app-icon.png');
   const icoPath = path.join(dir, 'app-icon.ico');
 
-  if (source) {
-    try {
-      if (path.extname(source).toLowerCase() === '.ico') {
-        fs.copyFileSync(source, icoPath);
-        return icoPath;
-      }
-      const img = nativeImage.createFromPath(source);
-      if (!img.isEmpty()) {
-        fs.writeFileSync(pngPath, img.resize({ width: 256, height: 256, quality: 'best' }).toPNG());
-        fs.writeFileSync(icoPath, buildIcoFromImage(img));
-        return icoPath;
-      }
-      return source;
-    } catch {
-      return source;
-    }
+  const custom = getCustomIconPath();
+  if (custom) {
+    return writeStableIconFromSource(custom, pngPath, icoPath) || custom;
   }
 
-  // Update/relaunch fallback: reuse previously saved icon.
+  // Keep the icon the user set in-app across updates/relaunches.
   if (fs.existsSync(icoPath)) return icoPath;
   if (fs.existsSync(pngPath)) return pngPath;
-  return getStableLogoFallbackPath();
+  const stableFallback = getStableLogoFallbackPath();
+  if (stableFallback) return stableFallback;
+
+  const bundled = getBundledIconPath();
+  if (bundled) {
+    return writeStableIconFromSource(bundled, pngPath, icoPath) || bundled;
+  }
+  return null;
 }
 
 function syncStartMenuShortcut(iconPath) {

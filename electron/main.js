@@ -936,12 +936,37 @@ function getChatWindowUrl(peerId) {
   return path.join(__dirname, '..', 'dist', 'chat-window.html');
 }
 
+function getChatWindowBoundsBesideMain() {
+  const fallback = { width: 420, height: 700, x: undefined, y: undefined };
+  if (!mainWindow || mainWindow.isDestroyed()) return fallback;
+  const b = mainWindow.getBounds();
+  const gap = 8;
+  return {
+    width: b.width,
+    height: b.height,
+    x: b.x + b.width + gap,
+    y: b.y,
+  };
+}
+
+function placeChatWindowBesideMain() {
+  if (!chatWindow || chatWindow.isDestroyed()) return;
+  const next = getChatWindowBoundsBesideMain();
+  chatWindow.setBounds({
+    width: next.width,
+    height: next.height,
+    ...(Number.isFinite(next.x) ? { x: next.x } : {}),
+    ...(Number.isFinite(next.y) ? { y: next.y } : {}),
+  });
+}
+
 function focusChatWindow(peerId) {
   if (!chatWindow || chatWindow.isDestroyed()) {
     createChatWindow(peerId);
     return;
   }
   if (chatWindow.isMinimized()) chatWindow.restore();
+  placeChatWindowBesideMain();
   chatWindow.show();
   chatWindow.focus();
   if (peerId) {
@@ -955,14 +980,16 @@ function createChatWindow(peerId) {
     return;
   }
   const iconPath = ensureStableAppIcon() || getCustomIconPath();
+  const beside = getChatWindowBoundsBesideMain();
   const winOptions = {
-    width: 420,
-    height: 720,
+    width: beside.width,
+    height: beside.height,
     minWidth: 360,
     minHeight: 500,
     title: 'Usagi Chat',
     backgroundColor: '#FFFBEB',
     autoHideMenuBar: true,
+    show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -970,6 +997,8 @@ function createChatWindow(peerId) {
       sandbox: false,
     },
   };
+  if (Number.isFinite(beside.x)) winOptions.x = beside.x;
+  if (Number.isFinite(beside.y)) winOptions.y = beside.y;
   if (iconPath) winOptions.icon = nativeImage.createFromPath(iconPath);
   chatWindow = new BrowserWindow(winOptions);
   applyWindowsTaskbarIdentity(chatWindow);
@@ -981,6 +1010,10 @@ function createChatWindow(peerId) {
   } else {
     chatWindow.loadFile(target);
   }
+  chatWindow.once('ready-to-show', () => {
+    placeChatWindowBesideMain();
+    chatWindow.show();
+  });
   chatWindow.on('closed', () => {
     chatWindow = null;
   });

@@ -426,28 +426,22 @@ async function reorderByDrop(dragId, targetId, after = false) {
   if (after) to += 1;
   visible.splice(to, 0, moved);
 
-  if (filter === 'all') {
-    visible.forEach((todo, index) => {
-      todo.order = index;
-    });
-  } else {
-    const all = todos.slice().sort(compareTodos);
-    const visibleIds = new Set(visible.map((t) => t.id));
-    const merged = [];
-    let cursor = 0;
-    for (const todo of all) {
-      if (visibleIds.has(todo.id)) {
-        merged.push(visible[cursor]);
-        cursor += 1;
-      } else {
-        merged.push(todo);
-      }
+  const all = todos.slice().sort(compareTodos);
+  const visibleIds = new Set(visible.map((t) => t.id));
+  const merged = [];
+  let cursor = 0;
+  for (const todo of all) {
+    if (visibleIds.has(todo.id)) {
+      merged.push(visible[cursor]);
+      cursor += 1;
+    } else {
+      merged.push(todo);
     }
-    merged.forEach((todo, index) => {
-      todo.order = index;
-    });
-    todos = merged;
   }
+  merged.forEach((todo, index) => {
+    todo.order = index;
+  });
+  todos = merged;
 
   await persist();
   render();
@@ -475,6 +469,7 @@ async function loadTodos() {
 
 function filteredTodos() {
   switch (filter) {
+    case 'all':
     case 'active':
       return todos.filter((t) => !t.done);
     case 'done':

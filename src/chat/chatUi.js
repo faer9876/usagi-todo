@@ -377,6 +377,24 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     refreshUsers().catch(() => {});
   });
 
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!panelOpen) return;
+    // Let open <dialog> elements handle Escape first.
+    if (document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    if (els.stickerPanel?.classList.contains('open')) {
+      els.stickerPanel.classList.remove('open');
+      return;
+    }
+    if (peer) {
+      showUsers();
+      refreshUsers().catch(() => {});
+      return;
+    }
+    closePanel();
+  });
+
   els.composer?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!peer) return;

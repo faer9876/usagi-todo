@@ -1,6 +1,6 @@
 {
   "name": "usagi-todo",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Usagi-themed Windows Todo List — portable .exe you can share like an APK",
   "main": "electron/main.js",
   "author": "anymate",
@@ -15,8 +15,10 @@
   "build": {
     "appId": "com.anymate.usagitodo",
     "productName": "UsagiTodo",
+    "icon": "build/icon.ico",
     "directories": {
-      "output": "release"
+      "output": "release",
+      "buildResources": "build"
     },
     "files": [
       "dist/**/*",

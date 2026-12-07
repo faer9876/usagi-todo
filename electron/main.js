@@ -154,18 +154,37 @@ function getCustomLogoDataUrl() {
   return stable ? fileToDataUrl(stable) : null;
 }
 
+function getBundledIconPath() {
+  const candidates = [
+    path.join(__dirname, 'icons', 'icon.ico'),
+    path.join(__dirname, 'icons', 'icon.png'),
+    path.join(__dirname, '..', 'build', 'icon.ico'),
+    path.join(__dirname, '..', 'build', 'icon.png'),
+  ];
+  for (const full of candidates) {
+    try {
+      if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
+    } catch {
+      /* ignore */
+    }
+  }
+  return null;
+}
+
 function getCustomIconPath() {
-  return findAssetFile([
-    'icon.png',
-    'icon.ico',
-    'icon.jpg',
-    'icon.jpeg',
-    'icon.webp',
-    'logo.png',
-    'logo.jpg',
-    'logo.jpeg',
-    'logo.webp',
-  ]);
+  return (
+    findAssetFile([
+      'icon.png',
+      'icon.ico',
+      'icon.jpg',
+      'icon.jpeg',
+      'icon.webp',
+      'logo.png',
+      'logo.jpg',
+      'logo.jpeg',
+      'logo.webp',
+    ]) || getBundledIconPath()
+  );
 }
 
 function getStableIconDir() {

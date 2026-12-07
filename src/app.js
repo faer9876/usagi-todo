@@ -17,6 +17,7 @@ import {
   sortRank,
 } from './todo-schedule.js';
 import { initChatUi, requireAppLogin, appLogout } from './chat/chatUi.js';
+import { changePassword } from './chat/api.js';
 
 const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
@@ -1063,10 +1064,12 @@ async function init() {
     getSession: () => session,
     notify: (title, body) => {
       try {
-        if (api?.testNotify) {
-          api.testNotify(`${title}: ${body}`);
+        if (api?.showNotify) {
+          api.showNotify({ title, body: body || '' });
+        } else if (api?.testNotify) {
+          api.testNotify(`${title}${body ? `: ${body}` : ''}`);
         } else if (window.Notification) {
-          new Notification(title, { body });
+          new Notification(title, { body: body || '' });
         }
       } catch {
         /* ignore */
@@ -1165,6 +1168,54 @@ async function init() {
   document.getElementById('appLogoutBtn')?.addEventListener('click', async () => {
     chat.stop?.();
     await appLogout();
+  });
+
+  const pwForm = document.getElementById('passwordChangeForm');
+  const pwMsg = document.getElementById('pwChangeMsg');
+  pwForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const current = document.getElementById('pwCurrent')?.value || '';
+    const next = document.getElementById('pwNew')?.value || '';
+    const confirm = document.getElementById('pwNewConfirm')?.value || '';
+    if (pwMsg) {
+      pwMsg.hidden = false;
+      pwMsg.textContent = '';
+      pwMsg.classList.remove('ok', 'err');
+    }
+    if (next.length < 4) {
+      if (pwMsg) {
+        pwMsg.classList.add('err');
+        pwMsg.textContent = '새 비밀번호는 4자 이상이어야 해요.';
+      }
+      return;
+    }
+    if (next !== confirm) {
+      if (pwMsg) {
+        pwMsg.classList.add('err');
+        pwMsg.textContent = '새 비밀번호 확인이 일치하지 않아요.';
+      }
+      return;
+    }
+    const btn = pwForm.querySelector('button[type="submit"]');
+    if (btn) btn.disabled = true;
+    try {
+      await changePassword({ current_password: current, new_password: next });
+      pwForm.reset();
+      if (pwMsg) {
+        pwMsg.classList.add('ok');
+        pwMsg.textContent = '비밀번호를 변경했어요.';
+      }
+    } catch (err) {
+      if (pwMsg) {
+        pwMsg.classList.add('err');
+        pwMsg.textContent =
+          err?.status === 401
+            ? '현재 비밀번호가 올바르지 않아요.'
+            : err?.message || '변경에 실패했어요.';
+      }
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   });
 
   if (api?.onUpdateProgress) {

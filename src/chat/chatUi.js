@@ -3,6 +3,7 @@ import {
   getToken,
   heartbeat,
   listMessages,
+  listInbox,
   listUsers,
   sendMessage,
   markRead,
@@ -67,9 +68,54 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
   let pollTimer = null;
   let panelOpen = false;
   let lastCreated = '';
+  let lastInboxAt = '';
+  const seenMsgIds = new Set();
 
   function sessionMe() {
     return getSession?.()?.user || me;
+  }
+
+  function previewBody(msg) {
+    if (!msg) return '';
+    if (msg.kind === 'text') return msg.body || '';
+    if (msg.kind === 'image') return '사진';
+    if (msg.kind === 'file') return '파일';
+    if (msg.kind === 'sticker') return '스티커';
+    if (msg.kind === 'voice') return '음성';
+    return msg.kind || '메시지';
+  }
+
+  function senderLabel(senderId) {
+    const u = users.find((x) => x.id === senderId);
+    return u?.display_name || u?.login_id || '채팅';
+  }
+
+  function isViewingPeer(peerId) {
+    return Boolean(panelOpen && peer && peer.id === peerId && !document.hidden);
+  }
+
+  function bumpInboxCursor(createdAt) {
+    if (createdAt && (!lastInboxAt || createdAt > lastInboxAt)) {
+      lastInboxAt = createdAt;
+    }
+  }
+
+  function handleIncomingMessage(msg) {
+    if (!msg?.id) return;
+    bumpInboxCursor(msg.created_at);
+    if (seenMsgIds.has(msg.id)) return;
+    seenMsgIds.add(msg.id);
+
+    const mine = msg.sender_id === sessionMe()?.id;
+    const otherId = mine ? msg.recipient_id : msg.sender_id;
+    if (peer && otherId === peer.id) {
+      appendMessage(msg, mine);
+      if (msg.created_at) lastCreated = msg.created_at;
+      if (!mine) markRead(peer.id).catch(() => {});
+    }
+    if (!mine && !isViewingPeer(msg.sender_id)) {
+      notify?.(`채팅 · ${senderLabel(msg.sender_id)}`, previewBody(msg));
+    }
   }
 
   function setPeerOnline(online) {
@@ -217,8 +263,10 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     if (els.messages) els.messages.innerHTML = '';
     let lastAt = '';
     for (const msg of data.messages || []) {
+      if (msg?.id) seenMsgIds.add(msg.id);
       appendMessage(msg, msg.sender_id === sessionMe()?.id);
       if (msg.created_at) lastAt = msg.created_at;
+      bumpInboxCursor(msg.created_at);
     }
     await markRead(peer.id);
     return lastAt;
@@ -241,28 +289,13 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
 
   function startPolling() {
     stopPolling();
+    if (!lastInboxAt) lastInboxAt = new Date().toISOString();
     socket = connectSocket((event, payload) => {
       if (event === 'presence.updated' || event === 'users.updated') {
         refreshUsers().catch(() => {});
       }
-      if (event === 'message.new' && payload?.message && peer) {
-        const msg = payload.message;
-        const involves =
-          (msg.sender_id === sessionMe()?.id && msg.recipient_id === peer.id) ||
-          (msg.sender_id === peer.id && msg.recipient_id === sessionMe()?.id);
-        if (!involves) return;
-        const mine = msg.sender_id === sessionMe()?.id;
-        appendMessage(msg, mine);
-        if (msg.created_at) lastCreated = msg.created_at;
-        if (!mine) {
-          markRead(peer.id).catch(() => {});
-          if (!panelOpen || document.hidden) {
-            notify?.(
-              `채팅 · ${peer.display_name || peer.login_id}`,
-              msg.kind === 'text' ? msg.body : msg.kind
-            );
-          }
-        }
+      if (event === 'message.new' && payload?.message) {
+        handleIncomingMessage(payload.message);
       }
     });
 
@@ -280,21 +313,16 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
             }
           }
         }
-        if (!peer) return;
-        const synced = await listMessages(peer.id, lastCreated || undefined);
-        for (const msg of synced.messages || []) {
-          const mine = msg.sender_id === sessionMe()?.id;
-          const existed = els.messages?.querySelector(`[data-id="${msg.id}"]`);
-          appendMessage(msg, mine);
-          if (msg.created_at) lastCreated = msg.created_at;
-          if (!existed && !mine) {
-            markRead(peer.id).catch(() => {});
-            if (!panelOpen || document.hidden) {
-              notify?.(
-                `채팅 · ${peer.display_name || peer.login_id}`,
-                msg.kind === 'text' ? msg.body : msg.kind
-              );
-            }
+
+        const inbox = await listInbox(lastInboxAt || undefined);
+        for (const msg of inbox.messages || []) {
+          handleIncomingMessage(msg);
+        }
+
+        if (peer && lastCreated) {
+          const synced = await listMessages(peer.id, lastCreated);
+          for (const msg of synced.messages || []) {
+            handleIncomingMessage(msg);
           }
         }
       } catch {
@@ -321,6 +349,7 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     me = data.user;
     users = data.users || [];
     if (els.adminBar) els.adminBar.hidden = !me?.is_admin;
+    lastInboxAt = new Date().toISOString();
     showUsers();
     startPolling();
   }

@@ -88,6 +88,20 @@ export async function createUser({ login_id, password, display_name }) {
   });
 }
 
+export async function changePassword({ current_password, new_password }) {
+  return request('/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({ current_password, new_password }),
+  });
+}
+
+export async function listInbox(after) {
+  const params = new URLSearchParams();
+  if (after) params.set('after', after);
+  const q = params.toString();
+  return request(`/messages/inbox${q ? `?${q}` : ''}`);
+}
+
 export async function heartbeat() {
   return request('/presence/heartbeat', { method: 'POST', body: '{}' });
 }

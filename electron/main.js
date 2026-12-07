@@ -891,6 +891,21 @@ ipcMain.handle('notify:test', (_event, title) => {
   return true;
 });
 
+ipcMain.handle('notify:show', (_event, payload = {}) => {
+  if (!Notification.isSupported()) {
+    return { ok: false };
+  }
+  const title = String(payload.title || 'Usagi Todo');
+  const body = String(payload.body || '');
+  const n = new Notification({
+    title,
+    body,
+    silent: false,
+  });
+  n.show();
+  return { ok: true };
+});
+
 function parseVersionParts(version) {
   return String(version || '')
     .replace(/^v/i, '')

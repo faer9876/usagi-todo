@@ -325,6 +325,24 @@
           <span>배너 가로 이동</span>
         </label>
 
+        <form id="passwordChangeForm" class="password-change-form">
+          <h3 class="settings-subhead">비밀번호 변경</h3>
+          <label class="field settings-field">
+            <span>현재 비밀번호</span>
+            <input type="password" id="pwCurrent" class="input" autocomplete="current-password" required />
+          </label>
+          <label class="field settings-field">
+            <span>새 비밀번호</span>
+            <input type="password" id="pwNew" class="input" autocomplete="new-password" required minlength="4" />
+          </label>
+          <label class="field settings-field">
+            <span>새 비밀번호 확인</span>
+            <input type="password" id="pwNewConfirm" class="input" autocomplete="new-password" required minlength="4" />
+          </label>
+          <p class="hint settings-pw-msg" id="pwChangeMsg" hidden></p>
+          <button type="submit" class="ghost-btn settings-pw-btn">비밀번호 변경</button>
+        </form>
+
         <div class="settings-actions">
           <button type="button" class="ghost-btn" id="bgToggle" title="배경 · 프로필">배경 · 프로필</button>
           <button type="button" class="ghost-btn" id="testNotifyBtn">알림 테스트</button>

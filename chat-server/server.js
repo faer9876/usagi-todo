@@ -397,6 +397,31 @@ app.post('/auth/logout', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/auth/password', requireAuth, (req, res) => {
+  const currentPassword = String(req.body?.current_password || '');
+  const newPassword = String(req.body?.new_password || '');
+  if (newPassword.length < 4) {
+    res.status(400).json({ error: 'password too short' });
+    return;
+  }
+  const row = db
+    .prepare('select id, password_hash from profiles where id = ?')
+    .get(req.user.id);
+  if (!row || !bcrypt.compareSync(currentPassword, row.password_hash)) {
+    res.status(401).json({ error: 'current password incorrect' });
+    return;
+  }
+  if (currentPassword === newPassword) {
+    res.status(400).json({ error: 'new password must differ' });
+    return;
+  }
+  db.prepare('update profiles set password_hash = ? where id = ?').run(
+    bcrypt.hashSync(newPassword, 10),
+    row.id
+  );
+  res.json({ ok: true });
+});
+
 app.get('/me', requireAuth, (req, res) => {
   res.json({
     user: req.user,
@@ -447,6 +472,31 @@ app.post('/presence/heartbeat', requireAuth, (req, res) => {
     ok: true,
     users: listUsersExcept(req.user.id),
   });
+});
+
+app.get('/messages/inbox', requireAuth, (req, res) => {
+  const after = String(req.query.after || '');
+  let rows;
+  if (after) {
+    rows = db
+      .prepare(
+        `select * from messages
+         where recipient_id = ? and created_at > ?
+         order by created_at asc
+         limit 100`
+      )
+      .all(req.user.id, after);
+  } else {
+    rows = db
+      .prepare(
+        `select * from messages
+         where recipient_id = ? and read_at is null
+         order by created_at asc
+         limit 50`
+      )
+      .all(req.user.id);
+  }
+  res.json({ messages: rows.map((row) => publicMessage(row, req)) });
 });
 
 app.get('/messages', requireAuth, (req, res) => {

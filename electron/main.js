@@ -1048,8 +1048,6 @@ function showAppNotification({ title, body, peerId } = {}) {
     title: title || 'Usagi Todo',
     body: body || '',
     silent: false,
-    // Keep visible until the user clicks or dismisses (KakaoTalk-like sticky toast).
-    timeoutType: 'never',
   });
   n.on('click', () => {
     if (peerId) {

@@ -923,18 +923,53 @@ function createWindow() {
   });
 }
 
-function showReminder(todo) {
-  if (!Notification.isSupported()) {
+function focusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
     return;
   }
-  const body = todo.title || '일정 알림';
-  const isPpuritTest = body === '뿌릿! 야하~';
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.show();
+  mainWindow.focus();
+  // Windows: briefly raise so click-to-focus works from toast.
+  if (process.platform === 'win32') {
+    try {
+      mainWindow.setAlwaysOnTop(true);
+      mainWindow.setAlwaysOnTop(false);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+function showAppNotification({ title, body, peerId } = {}) {
+  if (!Notification.isSupported()) {
+    return { ok: false };
+  }
   const n = new Notification({
-    title: isPpuritTest ? '뿌릿!' : 'Usagi Todo',
-    body: isPpuritTest ? '야하~' : body,
+    title: title || 'Usagi Todo',
+    body: body || '',
     silent: false,
   });
+  n.on('click', () => {
+    focusMainWindow();
+    if (peerId && mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('notify:clicked', { peer_id: String(peerId) });
+    }
+  });
   n.show();
+  return { ok: true };
+}
+
+function showReminder(todo) {
+  const body = todo.title || '일정 알림';
+  const isPpuritTest = body === '뿌릿! 야하~';
+  showAppNotification({
+    title: isPpuritTest ? '뿌릿!' : 'Usagi Todo',
+    body: isPpuritTest ? '야하~' : body,
+  });
 }
 
 function checkReminders() {
@@ -1171,18 +1206,11 @@ ipcMain.handle('notify:test', (_event, title) => {
 });
 
 ipcMain.handle('notify:show', (_event, payload = {}) => {
-  if (!Notification.isSupported()) {
-    return { ok: false };
-  }
-  const title = String(payload.title || 'Usagi Todo');
-  const body = String(payload.body || '');
-  const n = new Notification({
-    title,
-    body,
-    silent: false,
+  return showAppNotification({
+    title: String(payload.title || 'Usagi Todo'),
+    body: String(payload.body || ''),
+    peerId: payload.peer_id || payload.peerId || null,
   });
-  n.show();
-  return { ok: true };
 });
 
 function parseVersionParts(version) {

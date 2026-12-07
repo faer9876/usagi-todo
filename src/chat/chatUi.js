@@ -114,7 +114,9 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
       if (!mine) markRead(peer.id).catch(() => {});
     }
     if (!mine && !isViewingPeer(msg.sender_id)) {
-      notify?.(`채팅 · ${senderLabel(msg.sender_id)}`, previewBody(msg));
+      notify?.(`채팅 · ${senderLabel(msg.sender_id)}`, previewBody(msg), {
+        peer_id: msg.sender_id,
+      });
     }
   }
 
@@ -480,9 +482,32 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     }
   });
 
+  async function openPeerById(peerId) {
+    if (!peerId) {
+      openPanel();
+      return;
+    }
+    openPanel();
+    let target = users.find((u) => u.id === peerId);
+    if (!target) {
+      try {
+        await refreshUsers();
+      } catch {
+        /* ignore */
+      }
+      target = users.find((u) => u.id === peerId);
+    }
+    if (target) {
+      await openPeer(target);
+    } else {
+      showUsers();
+    }
+  }
+
   return {
     openPanel,
     closePanel,
+    openPeerById,
     bootstrapFromSession,
     stop: stopPolling,
     async refresh() {

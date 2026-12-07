@@ -1137,10 +1137,14 @@ async function init() {
   let session = null;
   const chat = initChatUi({
     getSession: () => session,
-    notify: (title, body) => {
+    notify: (title, body, meta = {}) => {
       try {
         if (api?.showNotify) {
-          api.showNotify({ title, body: body || '' });
+          api.showNotify({
+            title,
+            body: body || '',
+            peer_id: meta?.peer_id || null,
+          });
         } else if (api?.testNotify) {
           api.testNotify(`${title}${body ? `: ${body}` : ''}`);
         } else if (window.Notification) {
@@ -1307,6 +1311,14 @@ async function init() {
       if (btn) btn.disabled = false;
     }
   });
+
+  if (api?.onNotifyClicked) {
+    api.onNotifyClicked((payload) => {
+      chat.openPeerById?.(payload?.peer_id).catch?.(() => {
+        chat.openPanel?.();
+      });
+    });
+  }
 
   if (api?.onUpdateProgress) {
     api.onUpdateProgress((payload) => {

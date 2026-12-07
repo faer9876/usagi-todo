@@ -24,6 +24,11 @@ contextBridge.exposeInMainWorld('usagiTodo', {
   installUpdate: () => ipcRenderer.invoke('app:installUpdate'),
   testNotify: (title) => ipcRenderer.invoke('notify:test', title),
   showNotify: (payload) => ipcRenderer.invoke('notify:show', payload),
+  onNotifyClicked: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('notify:clicked', handler);
+    return () => ipcRenderer.removeListener('notify:clicked', handler);
+  },
   chatRequest: (payload) => ipcRenderer.invoke('chat:request', payload),
   chatUploadSticker: (payload) => ipcRenderer.invoke('chat:uploadSticker', payload),
   chatUploadMedia: (payload) => ipcRenderer.invoke('chat:uploadMedia', payload),

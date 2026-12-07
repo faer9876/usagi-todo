@@ -1029,6 +1029,82 @@ ipcMain.handle('app:setFooterSettings', (_event, payload) => {
   };
 });
 
+const CHAT_BASE_URL = (process.env.USAGI_CHAT_URL || 'http://192.168.0.55:8787').replace(
+  /\/$/,
+  ''
+);
+
+ipcMain.handle('chat:request', async (_event, payload) => {
+  try {
+    const pathName = String(payload?.path || '');
+    if (!pathName.startsWith('/')) {
+      return { ok: false, status: 400, error: 'invalid path' };
+    }
+    const method = String(payload?.method || 'GET').toUpperCase();
+    const headers = { Accept: 'application/json' };
+    if (payload?.token) headers.Authorization = `Bearer ${payload.token}`;
+    let body;
+    if (payload?.jsonBody != null && method !== 'GET' && method !== 'HEAD') {
+      headers['Content-Type'] = 'application/json';
+      body = String(payload.jsonBody);
+    }
+    const res = await fetch(`${CHAT_BASE_URL}${pathName}`, { method, headers, body });
+    const text = await res.text();
+    let data = {};
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      data = { error: text || 'invalid json' };
+    }
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: data.error || `HTTP ${res.status}`, data };
+    }
+    return { ok: true, status: res.status, data };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err && err.message ? err.message : 'chat server unreachable',
+    };
+  }
+});
+
+ipcMain.handle('chat:uploadSticker', async (_event, payload) => {
+  try {
+    const bytes = Array.isArray(payload?.bytes) ? Buffer.from(payload.bytes) : null;
+    if (!bytes || !bytes.length) {
+      return { ok: false, error: 'file required' };
+    }
+    const filename = String(payload?.filename || 'sticker.png');
+    const mime = String(payload?.mime || 'image/png');
+    const label = String(payload?.label || 'emoji');
+    const form = new FormData();
+    form.append('file', new Blob([bytes], { type: mime }), filename);
+    form.append('label', label);
+    const headers = {};
+    if (payload?.token) headers.Authorization = `Bearer ${payload.token}`;
+    const res = await fetch(`${CHAT_BASE_URL}/stickers`, {
+      method: 'POST',
+      headers,
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: data.error || `HTTP ${res.status}` };
+    }
+    return { ok: true, status: res.status, data };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err && err.message ? err.message : 'upload failed',
+    };
+  }
+});
+
+// Realtime is polled from the renderer over chat:request; socket hooks kept for API stability.
+ipcMain.handle('chat:socketConnect', async () => ({ ok: true }));
+ipcMain.handle('chat:socketDisconnect', async () => ({ ok: true }));
+
 ipcMain.handle('app:checkUpdate', async () => {
   return checkForUpdate();
 });

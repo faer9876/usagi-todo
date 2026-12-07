@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob: http://192.168.0.55:8787 http://127.0.0.1:8787 http://localhost:8787; script-src 'self'; connect-src 'self' http://192.168.0.55:8787 http://127.0.0.1:8787 http://localhost:8787 ws://192.168.0.55:8787 ws://127.0.0.1:8787 ws://localhost:8787 https://api.github.com;"
+      content="default-src 'self'; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; font-src 'self' https://cdn.jsdelivr.net data:; img-src 'self' data: blob: http: https:; script-src 'self'; connect-src 'self' http: https: ws: wss:;"
     />
     <title>Usagi Todo</title>
     <link rel="stylesheet" href="./styles.css" />
@@ -29,6 +29,7 @@
         </div>
         <div class="header-actions">
           <button type="button" class="ghost-btn" id="bgToggle" title="배경 바꾸기">배경</button>
+          <button type="button" class="ghost-btn" id="chatOpenBtn" title="채팅">채팅</button>
           <button type="button" class="ghost-btn" id="settingsOpenBtn" title="설정">설정</button>
           <button type="button" class="primary-btn" id="addOpenBtn">추가</button>
         </div>
@@ -50,25 +51,21 @@
         <p id="emptyState" class="empty-state">아직 일정이 없어요. 추가로 만들어 보세요!</p>
       </main>
 
-      <div class="footer-row">
-        <button type="button" class="chat-launch-btn" id="chatOpenBtn" title="우사기챗">우사기챗</button>
-        <footer class="footer marquee" id="appFooter" aria-hidden="true">
-          <div class="marquee-track" id="footerTrack">
-            <span></span>
-            <span></span>
-          </div>
-        </footer>
-      </div>
+      <footer class="footer marquee" id="appFooter" aria-hidden="true">
+        <div class="marquee-track" id="footerTrack">
+          <span></span>
+          <span></span>
+        </div>
+      </footer>
 
-      <aside class="chat-panel" id="chatPanel" aria-label="우사기챗">
+      <aside class="chat-panel" id="chatPanel" aria-label="채팅">
         <div class="chat-panel-header">
-          <strong>우사기챗</strong>
+          <strong>채팅</strong>
           <button type="button" class="ghost-btn" id="chatCloseBtn">닫기</button>
         </div>
 
         <div id="chatLoginView" class="chat-login-view">
           <form id="chatLoginForm" class="chat-login-form">
-            <p class="hint">1:1 대화 · ybkim / yelin</p>
             <label class="field">
               <span class="field-label">아이디</span>
               <input type="text" id="chatLoginId" class="input" autocomplete="username" required />

@@ -851,34 +851,10 @@ body.is-dragging * {
   text-overflow: ellipsis;
 }
 
-.footer-row {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 8px;
-  align-items: stretch;
-}
-
-.chat-launch-btn {
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.9);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.78rem;
-  font-weight: 700;
-  padding: 0 10px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.chat-launch-btn:hover {
-  background: var(--cream-soft);
-}
-
 .chat-panel {
   position: absolute;
   right: 12px;
-  bottom: 52px;
+  top: 58px;
   width: min(360px, calc(100% - 24px));
   height: min(480px, calc(100% - 100px));
   display: none;

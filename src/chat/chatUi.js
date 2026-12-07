@@ -117,10 +117,13 @@ export function initChatUi({ notify } = {}) {
   async function loadHistory() {
     const data = await listMessages();
     if (els.messages) els.messages.innerHTML = '';
+    let lastAt = '';
     for (const msg of data.messages || []) {
       appendMessage(msg, msg.sender_id === me?.id);
+      if (msg.created_at) lastAt = msg.created_at;
     }
     await markRead();
+    return lastAt;
   }
 
   function stopRealtime() {
@@ -138,26 +141,35 @@ export function initChatUi({ notify } = {}) {
     }
   }
 
-  function startRealtime() {
+  function startRealtime(initialLastCreated = '') {
     stopRealtime();
+    let lastCreated = initialLastCreated || '';
     socket = connectSocket((event, payload) => {
       if (event === 'message.new' && payload?.message) {
         const msg = payload.message;
         const mine = msg.sender_id === me?.id;
         appendMessage(msg, mine);
+        if (msg.created_at) lastCreated = msg.created_at;
         if (!mine) {
           markRead().catch(() => {});
           if (!panelOpen || document.hidden) {
-            notify?.(`우사기챗 · ${peer?.display_name || '상대'}`, msg.kind === 'sticker' ? '이모티콘' : msg.body);
+            notify?.(
+              `채팅 · ${peer?.display_name || '상대'}`,
+              msg.kind === 'sticker' ? '이모티콘' : msg.body
+            );
           }
         }
       }
-      if (event === 'presence.updated' && payload?.user_id === peer?.id) {
-        setPeerOnline(payload.online);
+      if (event === 'presence.updated') {
+        if (!payload?.user_id || payload.user_id === peer?.id) {
+          setPeerOnline(payload.online);
+        }
       }
       if (event === 'sticker.new' && payload?.sticker) {
-        stickers.push(payload.sticker);
-        renderStickers();
+        if (!stickers.some((s) => s.id === payload.sticker.id)) {
+          stickers.push(payload.sticker);
+          renderStickers();
+        }
       }
     });
 
@@ -165,10 +177,26 @@ export function initChatUi({ notify } = {}) {
       try {
         const data = await heartbeat();
         if (data?.peer_presence) setPeerOnline(data.peer_presence.online);
+        const synced = await listMessages(lastCreated || undefined);
+        for (const msg of synced.messages || []) {
+          const mine = msg.sender_id === me?.id;
+          const existed = els.messages?.querySelector(`[data-id="${msg.id}"]`);
+          appendMessage(msg, mine);
+          if (msg.created_at) lastCreated = msg.created_at;
+          if (!existed && !mine) {
+            markRead().catch(() => {});
+            if (!panelOpen || document.hidden) {
+              notify?.(
+                `채팅 · ${peer?.display_name || '상대'}`,
+                msg.kind === 'sticker' ? '이모티콘' : msg.body
+              );
+            }
+          }
+        }
       } catch {
         /* ignore */
       }
-    }, 20000);
+    }, 4000);
   }
 
   function showLogin() {
@@ -188,9 +216,9 @@ export function initChatUi({ notify } = {}) {
     me = data.user;
     peer = data.peer;
     showRoom();
-    await loadHistory();
+    const lastAt = await loadHistory();
     await refreshStickers();
-    startRealtime();
+    startRealtime(lastAt);
   }
 
   async function tryRestore() {
@@ -227,16 +255,24 @@ export function initChatUi({ notify } = {}) {
   els.loginForm?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (els.loginError) els.loginError.textContent = '';
+    const submitBtn = els.loginForm.querySelector('button[type="submit"]');
+    if (submitBtn) submitBtn.disabled = true;
     try {
       const data = await login(els.loginId.value.trim(), els.loginPassword.value);
       me = data.user;
-      peer = data.peer;
+      peer = data.peer || null;
       showRoom();
-      await loadHistory();
+      const lastAt = await loadHistory();
       await refreshStickers();
-      startRealtime();
+      startRealtime(lastAt);
     } catch (err) {
-      if (els.loginError) els.loginError.textContent = err.message || '로그인 실패';
+      console.error('[chat login]', err);
+      if (els.loginError) {
+        els.loginError.textContent =
+          err?.message || '로그인 실패 (서버 연결을 확인해 주세요)';
+      }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
     }
   });
 

@@ -1286,23 +1286,32 @@ async function checkLatestViaApi() {
 async function checkForUpdate() {
   const current = app.getVersion();
   const errors = [];
-
-  for (const checker of [checkLatestViaRedirect, checkLatestViaApi]) {
+  // Prefer GitHub API first: /releases/latest HTML redirect can lag behind after rapid releases.
+  const results = [];
+  for (const checker of [checkLatestViaApi, checkLatestViaRedirect]) {
     try {
       const info = await checker();
       if (!info.latest) {
         throw new Error('empty latest version');
       }
-      return {
-        updateAvailable: isRemoteNewer(info.latest, current),
-        current,
-        latest: info.latest,
-        releaseUrl: info.releaseUrl,
-        downloadUrl: info.downloadUrl,
-      };
+      results.push(info);
     } catch (err) {
       errors.push(err && err.message ? err.message : String(err));
     }
+  }
+
+  if (results.length) {
+    let best = results[0];
+    for (const info of results.slice(1)) {
+      if (isRemoteNewer(info.latest, best.latest)) best = info;
+    }
+    return {
+      updateAvailable: isRemoteNewer(best.latest, current),
+      current,
+      latest: best.latest,
+      releaseUrl: best.releaseUrl,
+      downloadUrl: best.downloadUrl,
+    };
   }
 
   return {

@@ -18,7 +18,6 @@ import {
 } from './todo-schedule.js';
 import { initChatUi, requireAppLogin, appLogout } from './chat/chatUi.js';
 import { changePassword, isAutoLoginEnabled, setAutoLoginEnabled } from './chat/api.js';
-import { pushAppToast } from './notifyToast.js';
 
 const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
@@ -1136,19 +1135,6 @@ async function initUpdateCheck() {
 
 async function init() {
   let session = null;
-  function showStickyNotify(title, body, meta = {}) {
-    pushAppToast({
-      title,
-      body: body || '',
-      peer_id: meta?.peer_id || null,
-      onClick: () => {
-        if (meta?.peer_id) {
-          chat.openPeerById?.(meta.peer_id).catch?.(() => chat.openPanel?.());
-        }
-      },
-    });
-  }
-
   const chat = initChatUi({
     getSession: () => session,
     externalWindow: true,
@@ -1156,9 +1142,17 @@ async function init() {
       try {
         const chatOpen = await api?.isChatWindowOpen?.();
         if (chatOpen) return;
-        showStickyNotify(title, body, meta);
+        if (api?.showNotify) {
+          api.showNotify({
+            title,
+            body: body || '',
+            peer_id: meta?.peer_id || null,
+          });
+        } else if (api?.testNotify) {
+          api.testNotify(`${title}${body ? `: ${body}` : ''}`);
+        }
       } catch {
-        showStickyNotify(title, body, meta);
+        /* ignore */
       }
     },
   });
@@ -1170,12 +1164,6 @@ async function init() {
     badge.textContent = String(n > 99 ? '99+' : n);
     badge.classList.toggle('is-on', n > 0);
     badge.setAttribute('aria-hidden', n > 0 ? 'false' : 'true');
-  });
-
-  api?.onInAppNotify?.((payload) => {
-    showStickyNotify(payload?.title || 'Usagi Todo', payload?.body || '', {
-      peer_id: payload?.peer_id || null,
-    });
   });
 
   session = await requireAppLogin({
@@ -1366,9 +1354,7 @@ async function init() {
   els.testNotifyBtn.addEventListener('click', async () => {
     if (api?.testNotify) {
       await api.testNotify('뿌릿! 야하~');
-      return;
     }
-    showStickyNotify('뿌릿!', '야하~');
   });
 
   if (api?.onTodosChanged) {

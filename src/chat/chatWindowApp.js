@@ -1,5 +1,4 @@
 import { initChatUi, requireAppLogin } from './chatUi.js';
-import { pushAppToast } from '../notifyToast.js';
 
 const api = window.usagiTodo;
 
@@ -14,26 +13,18 @@ async function boot() {
     standaloneWindow: true,
     notify: (title, body, meta = {}) => {
       if (!document.hidden) return;
-      pushAppToast({
-        title,
-        body: body || '',
-        peer_id: meta?.peer_id || null,
-        onClick: () => {
-          if (meta?.peer_id) chat.openPeerById?.(meta.peer_id);
-        },
-      });
+      try {
+        if (api?.showNotify) {
+          api.showNotify({
+            title,
+            body: body || '',
+            peer_id: meta?.peer_id || null,
+          });
+        }
+      } catch {
+        /* ignore */
+      }
     },
-  });
-
-  api?.onInAppNotify?.((payload) => {
-    pushAppToast({
-      title: payload?.title || 'Usagi Todo',
-      body: payload?.body || '',
-      peer_id: payload?.peer_id || null,
-      onClick: () => {
-        if (payload?.peer_id) chat.openPeerById?.(payload.peer_id);
-      },
-    });
   });
 
   session = await requireAppLogin({

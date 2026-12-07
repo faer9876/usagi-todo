@@ -29,11 +29,6 @@ contextBridge.exposeInMainWorld('usagiTodo', {
     ipcRenderer.on('notify:clicked', handler);
     return () => ipcRenderer.removeListener('notify:clicked', handler);
   },
-  onInAppNotify: (callback) => {
-    const handler = (_event, payload) => callback(payload);
-    ipcRenderer.on('notify:inApp', handler);
-    return () => ipcRenderer.removeListener('notify:inApp', handler);
-  },
   openChatWindow: (payload) => ipcRenderer.invoke('chat:openWindow', payload || {}),
   closeChatWindow: () => ipcRenderer.invoke('chat:closeWindow'),
   isChatWindowOpen: () => ipcRenderer.invoke('chat:isWindowOpen'),

@@ -151,23 +151,6 @@ export function formatPeriodLabel(todo) {
   return `${formatDateKey(span.startKey)} ~ ${formatDateKey(span.endKey)}`;
 }
 
-/** Keep completed items only through the calendar day they were completed. */
-export function purgeCompletedTodos(list, day = new Date()) {
-  const today = startOfLocalDay(day);
-  if (!today || !Array.isArray(list)) return Array.isArray(list) ? list : [];
-
-  return list.filter((todo) => {
-    if (!todo?.done) return true;
-    const completedAt = todo.completedAt ? new Date(todo.completedAt) : null;
-    if (!completedAt || Number.isNaN(completedAt.getTime())) {
-      // Legacy done items: treat as completed today so they survive until tomorrow.
-      return true;
-    }
-    const completedDay = startOfLocalDay(completedAt);
-    return completedDay && completedDay.getTime() >= today.getTime();
-  });
-}
-
 export function ensureTodoOrders(list) {
   if (!Array.isArray(list)) return [];
   let max = -1;

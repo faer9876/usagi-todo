@@ -12,7 +12,6 @@ import {
   ensureTodoOrders,
   formatPeriodLabel,
   normalizeDateKey,
-  purgeCompletedTodos,
   reindexByCategory,
   sortRank,
 } from './todo-schedule.js';
@@ -319,15 +318,6 @@ function nextOrderValue() {
     if (Number.isFinite(todo.order)) max = Math.max(max, todo.order);
   }
   return max + 1;
-}
-
-async function applyCompletedPurge() {
-  const before = todos.length;
-  todos = purgeCompletedTodos(todos);
-  ensureTodoOrders(todos);
-  if (todos.length !== before) {
-    await persist();
-  }
 }
 
 function placeTodoByCategory(todo) {
@@ -973,7 +963,6 @@ async function init() {
   if (!hadOrders) {
     reindexByCategory(todos);
   }
-  await applyCompletedPurge();
   await initBackgrounds();
   await initLogo();
   render();

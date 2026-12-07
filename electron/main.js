@@ -8,8 +8,6 @@ const {
   nextRemindAt,
   isRepeatEnabled,
 } = require('./recurrence');
-const { purgeCompletedTodos } = require('./todo-schedule');
-
 const isDev = Boolean(process.env.VITE_DEV_SERVER_URL);
 const UPDATE_REPO = 'faer9876/usagi-todo';
 const APP_USER_MODEL_ID = 'com.anymate.usagitodo';
@@ -375,19 +373,6 @@ function writeStore(data) {
   fs.writeFileSync(getStorePath(), JSON.stringify(data, null, 2), 'utf8');
 }
 
-function purgeAndPersistCompleted() {
-  const store = readStore();
-  const nextTodos = purgeCompletedTodos(store.todos || []);
-  if (nextTodos.length === (store.todos || []).length) {
-    return false;
-  }
-  writeStore({ todos: nextTodos });
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('todos:changed', nextTodos);
-  }
-  return true;
-}
-
 function readSettings() {
   const file = getSettingsPath();
   if (!fs.existsSync(file)) {
@@ -676,10 +661,8 @@ function startReminderLoop() {
   if (reminderTimer) {
     clearInterval(reminderTimer);
   }
-  purgeAndPersistCompleted();
   checkReminders();
   reminderTimer = setInterval(() => {
-    purgeAndPersistCompleted();
     checkReminders();
   }, 30 * 1000);
 }
@@ -691,7 +674,6 @@ app.whenReady().then(() => {
     writeSettings({ autoLaunch: true });
   }
 
-  purgeAndPersistCompleted();
   createWindow();
   startReminderLoop();
 

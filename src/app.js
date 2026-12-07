@@ -1137,8 +1137,11 @@ async function init() {
   let session = null;
   const chat = initChatUi({
     getSession: () => session,
-    notify: (title, body, meta = {}) => {
+    externalWindow: true,
+    notify: async (title, body, meta = {}) => {
       try {
+        const chatOpen = await api?.isChatWindowOpen?.();
+        if (chatOpen) return;
         if (api?.showNotify) {
           api.showNotify({
             title,
@@ -1154,6 +1157,15 @@ async function init() {
         /* ignore */
       }
     },
+  });
+
+  api?.onChatUnreadCount?.((count) => {
+    const badge = document.getElementById('chatUnreadBadge');
+    const n = Number(count) || 0;
+    if (!badge) return;
+    badge.textContent = String(n > 99 ? '99+' : n);
+    badge.classList.toggle('is-on', n > 0);
+    badge.setAttribute('aria-hidden', n > 0 ? 'false' : 'true');
   });
 
   session = await requireAppLogin({

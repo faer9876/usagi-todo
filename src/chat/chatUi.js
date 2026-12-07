@@ -42,10 +42,17 @@ function resolveMediaUrl(url) {
   }
 }
 
-export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
+export function initChatUi({
+  notify,
+  getSession,
+  onUsersUpdated,
+  externalWindow = false,
+  standaloneWindow = false,
+} = {}) {
+  const bridge = window.usagiTodo;
+  const hostOnly = Boolean(externalWindow) && !standaloneWindow;
   const els = {
     openBtn: document.getElementById('chatOpenBtn'),
-    workspace: document.getElementById('appWorkspace'),
     shell: document.getElementById('appShell'),
     panel: document.getElementById('chatPanel'),
     panelTitle: document.getElementById('chatPanelTitle'),
@@ -107,6 +114,9 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
       els.unreadBadge.setAttribute('aria-hidden', people > 0 ? 'false' : 'true');
     }
     els.openBtn?.setAttribute('aria-label', people > 0 ? `채팅 안읽음 ${people}` : '채팅');
+    if (standaloneWindow && bridge?.setChatUnreadCount) {
+      bridge.setChatUnreadCount(people).catch?.(() => {});
+    }
   }
 
   function markPeerUnread(peerId, delta = 1) {
@@ -483,33 +493,30 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
     startPolling();
   }
 
-  function setChatDocked(open) {
-    els.workspace?.classList.toggle('chat-open', open);
-    els.shell?.classList.toggle('chat-open', open);
-    els.panel?.classList.toggle('open', open);
-    const bridge = window.usagiTodo;
-    if (bridge?.setChatOpen) {
-      bridge.setChatOpen(Boolean(open)).catch?.(() => {});
-    }
-  }
-
   function openPanel() {
+    if (hostOnly) {
+      bridge?.openChatWindow?.({}).catch?.(() => {});
+      return;
+    }
     panelOpen = true;
-    setChatDocked(true);
+    els.panel?.classList.add('open');
     if (!peer) showUsers();
     refreshUsers().catch(() => {});
   }
 
   function closePanel() {
+    if (standaloneWindow && bridge?.closeChatWindow) {
+      bridge.closeChatWindow().catch?.(() => {});
+      return;
+    }
     panelOpen = false;
-    setChatDocked(false);
+    els.panel?.classList.remove('open');
     els.stickerPanel?.classList.remove('open');
     els.stickerBtn?.classList.remove('is-active');
   }
 
   els.openBtn?.addEventListener('click', () => {
-    if (els.panel?.classList.contains('open')) closePanel();
-    else openPanel();
+    openPanel();
   });
   els.closeBtn?.addEventListener('click', closePanel);
   els.backBtn?.addEventListener('click', () => {
@@ -658,6 +665,10 @@ export function initChatUi({ notify, getSession, onUsersUpdated } = {}) {
   });
 
   async function openPeerById(peerId) {
+    if (hostOnly) {
+      bridge?.openChatWindow?.({ peer_id: peerId || null }).catch?.(() => {});
+      return;
+    }
     if (!peerId) {
       openPanel();
       return;

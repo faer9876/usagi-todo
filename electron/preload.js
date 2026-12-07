@@ -29,7 +29,20 @@ contextBridge.exposeInMainWorld('usagiTodo', {
     ipcRenderer.on('notify:clicked', handler);
     return () => ipcRenderer.removeListener('notify:clicked', handler);
   },
-  setChatOpen: (open) => ipcRenderer.invoke('app:setChatOpen', Boolean(open)),
+  openChatWindow: (payload) => ipcRenderer.invoke('chat:openWindow', payload || {}),
+  closeChatWindow: () => ipcRenderer.invoke('chat:closeWindow'),
+  isChatWindowOpen: () => ipcRenderer.invoke('chat:isWindowOpen'),
+  setChatUnreadCount: (count) => ipcRenderer.invoke('chat:setUnreadCount', count),
+  onChatUnreadCount: (callback) => {
+    const handler = (_event, count) => callback(count);
+    ipcRenderer.on('chat:unreadCount', handler);
+    return () => ipcRenderer.removeListener('chat:unreadCount', handler);
+  },
+  onChatOpenPeer: (callback) => {
+    const handler = (_event, payload) => callback(payload);
+    ipcRenderer.on('chat:openPeer', handler);
+    return () => ipcRenderer.removeListener('chat:openPeer', handler);
+  },
   chatRequest: (payload) => ipcRenderer.invoke('chat:request', payload),
   chatUploadSticker: (payload) => ipcRenderer.invoke('chat:uploadSticker', payload),
   chatUploadMedia: (payload) => ipcRenderer.invoke('chat:uploadMedia', payload),

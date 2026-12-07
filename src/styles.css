@@ -368,18 +368,6 @@ textarea {
   color: var(--accent-deep);
 }
 
-.workspace {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  align-items: stretch;
-}
-
-.workspace.chat-open {
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 360px);
-}
-
 .list-panel {
   padding: 8px;
   overflow: auto;
@@ -932,6 +920,17 @@ body.is-dragging * {
   text-overflow: ellipsis;
 }
 
+.chat-window-body {
+  margin: 0;
+  height: 100%;
+  background: var(--cream);
+}
+
+.chat-window-shell {
+  height: 100%;
+  padding: 0;
+}
+
 .chat-panel {
   display: none;
   flex-direction: column;
@@ -945,9 +944,16 @@ body.is-dragging * {
   overflow: hidden;
 }
 
-.workspace.chat-open .chat-panel,
-.chat-panel.open {
+.chat-panel.open,
+.chat-panel-window {
   display: flex;
+}
+
+.chat-panel-window {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  height: 100%;
 }
 
 .chat-panel-header {

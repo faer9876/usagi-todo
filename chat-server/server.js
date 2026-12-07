@@ -113,7 +113,7 @@ function seedUsers() {
 
   const users = [
     { login_id: 'ybkim', display_name: 'ybkim', is_admin: 1 },
-    { login_id: 'yelin', display_name: 'yelin', is_admin: 0 },
+    { login_id: 'yelin', display_name: 'yelin', is_admin: 1 },
   ];
   const createdAt = nowIso();
   const hash = seedPassword ? bcrypt.hashSync(seedPassword, 10) : null;
@@ -141,7 +141,7 @@ function seedUsers() {
 
   // Remove old smoke-test spam.
   db.prepare(`delete from messages where body like 'hello from%'`).run();
-  console.log('[usagi-chat] profiles ready (admin=ybkim)');
+  console.log('[usagi-chat] profiles ready (admin=ybkim,yelin)');
 }
 
 seedUsers();

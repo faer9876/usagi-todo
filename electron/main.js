@@ -31,6 +31,7 @@ const APP_USER_MODEL_ID = 'com.anymate.usagitodo';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 let mainWindow = null;
+let chatWindow = null;
 let reminderTimer = null;
 /** @type {string|null} sanitized login_id for per-account local data */
 let activeAccountId = null;
@@ -923,6 +924,68 @@ function createWindow() {
   });
 }
 
+function getChatWindowUrl(peerId) {
+  const q = peerId ? `?peer=${encodeURIComponent(String(peerId))}` : '';
+  if (isDev) {
+    const base = String(process.env.VITE_DEV_SERVER_URL || 'http://127.0.0.1:5173').replace(
+      /\/$/,
+      ''
+    );
+    return `${base}/chat-window.html${q}`;
+  }
+  return path.join(__dirname, '..', 'dist', 'chat-window.html');
+}
+
+function focusChatWindow(peerId) {
+  if (!chatWindow || chatWindow.isDestroyed()) {
+    createChatWindow(peerId);
+    return;
+  }
+  if (chatWindow.isMinimized()) chatWindow.restore();
+  chatWindow.show();
+  chatWindow.focus();
+  if (peerId) {
+    chatWindow.webContents.send('chat:openPeer', { peer_id: String(peerId) });
+  }
+}
+
+function createChatWindow(peerId) {
+  if (chatWindow && !chatWindow.isDestroyed()) {
+    focusChatWindow(peerId);
+    return;
+  }
+  const iconPath = ensureStableAppIcon() || getCustomIconPath();
+  const winOptions = {
+    width: 420,
+    height: 720,
+    minWidth: 360,
+    minHeight: 500,
+    title: 'Usagi Chat',
+    backgroundColor: '#FFFBEB',
+    autoHideMenuBar: true,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  };
+  if (iconPath) winOptions.icon = nativeImage.createFromPath(iconPath);
+  chatWindow = new BrowserWindow(winOptions);
+  applyWindowsTaskbarIdentity(chatWindow);
+  const target = getChatWindowUrl(peerId);
+  if (isDev) {
+    chatWindow.loadURL(target);
+  } else if (peerId) {
+    chatWindow.loadFile(target, { query: { peer: String(peerId) } });
+  } else {
+    chatWindow.loadFile(target);
+  }
+  chatWindow.on('closed', () => {
+    chatWindow = null;
+  });
+}
+
 function focusMainWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) {
     createWindow();
@@ -954,10 +1017,11 @@ function showAppNotification({ title, body, peerId } = {}) {
     silent: false,
   });
   n.on('click', () => {
-    focusMainWindow();
-    if (peerId && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('notify:clicked', { peer_id: String(peerId) });
+    if (peerId) {
+      focusChatWindow(peerId);
+      return;
     }
+    focusMainWindow();
   });
   n.show();
   return { ok: true };
@@ -1325,31 +1389,28 @@ async function checkForUpdate() {
 
 ipcMain.handle('app:getVersion', () => app.getVersion());
 
-let chatCompactBounds = null;
+ipcMain.handle('chat:openWindow', (_event, payload = {}) => {
+  createChatWindow(payload?.peer_id || null);
+  return { ok: true };
+});
 
-ipcMain.handle('app:setChatOpen', (_event, open) => {
-  if (!mainWindow || mainWindow.isDestroyed()) return { ok: false };
-  const wantOpen = Boolean(open);
-  const bounds = mainWindow.getBounds();
-  const dockedMinWidth = 780;
-  if (wantOpen) {
-    if (bounds.width < dockedMinWidth) {
-      chatCompactBounds = { ...bounds };
-      mainWindow.setBounds({
-        ...bounds,
-        width: dockedMinWidth,
-      });
-    }
-  } else if (chatCompactBounds && bounds.width >= dockedMinWidth) {
-    const restore = chatCompactBounds;
-    chatCompactBounds = null;
-    mainWindow.setBounds({
-      ...bounds,
-      width: Math.max(360, restore.width),
-      x: restore.x,
-    });
+ipcMain.handle('chat:closeWindow', () => {
+  if (chatWindow && !chatWindow.isDestroyed()) {
+    chatWindow.close();
   }
-  return { ok: true, open: wantOpen };
+  return { ok: true };
+});
+
+ipcMain.handle('chat:isWindowOpen', () => {
+  return Boolean(chatWindow && !chatWindow.isDestroyed());
+});
+
+ipcMain.handle('chat:setUnreadCount', (_event, count) => {
+  const n = Math.max(0, Number(count) || 0);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('chat:unreadCount', n);
+  }
+  return { ok: true, count: n };
 });
 
 ipcMain.handle('app:getAutoLaunch', () => {

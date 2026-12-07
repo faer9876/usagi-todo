@@ -23,6 +23,10 @@
           <span class="field-label">비밀번호</span>
           <input type="password" id="appLoginPassword" class="input" autocomplete="current-password" required />
         </label>
+        <label class="chip settings-chip app-login-auto" title="다음에도 로그인 유지">
+          <input type="checkbox" id="appLoginAuto" checked />
+          <span>자동 로그인</span>
+        </label>
         <p class="chat-error" id="appLoginError"></p>
         <button type="submit" class="primary-btn">로그인</button>
       </form>
@@ -313,6 +317,11 @@
         <label class="chip settings-chip" title="PC 시작 시 자동 실행">
           <input type="checkbox" id="autoLaunchToggle" checked />
           <span>시작 시 실행</span>
+        </label>
+
+        <label class="chip settings-chip" title="앱 재시작 시 로그인 유지">
+          <input type="checkbox" id="autoLoginToggle" checked />
+          <span>자동 로그인</span>
         </label>
 
         <label class="field settings-field">

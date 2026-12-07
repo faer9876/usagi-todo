@@ -17,7 +17,7 @@ import {
   sortRank,
 } from './todo-schedule.js';
 import { initChatUi, requireAppLogin, appLogout } from './chat/chatUi.js';
-import { changePassword } from './chat/api.js';
+import { changePassword, isAutoLoginEnabled, setAutoLoginEnabled } from './chat/api.js';
 
 const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
@@ -129,6 +129,7 @@ const els = {
   updateBtn: document.getElementById('updateBtn'),
   updateBanner: document.getElementById('updateBanner'),
   autoLaunchToggle: document.getElementById('autoLaunchToggle'),
+  autoLoginToggle: document.getElementById('autoLoginToggle'),
   footerTextInput: document.getElementById('footerTextInput'),
   footerMarqueeToggle: document.getElementById('footerMarqueeToggle'),
   appFooter: document.getElementById('appFooter'),
@@ -976,6 +977,17 @@ async function initAutoLaunch() {
   });
 }
 
+function initAutoLoginSetting() {
+  if (!els.autoLoginToggle) return;
+  els.autoLoginToggle.checked = isAutoLoginEnabled();
+  els.autoLoginToggle.addEventListener('change', () => {
+    const enabled = Boolean(els.autoLoginToggle.checked);
+    setAutoLoginEnabled(enabled);
+    const loginAuto = document.getElementById('appLoginAuto');
+    if (loginAuto) loginAuto.checked = enabled;
+  });
+}
+
 function localDateKey(day = new Date()) {
   const y = day.getFullYear();
   const m = String(day.getMonth() + 1).padStart(2, '0');
@@ -1189,6 +1201,7 @@ async function init() {
   await initFooterSettings();
   render();
   await initAutoLaunch();
+  initAutoLoginSetting();
   await initUpdateCheck();
 
   els.form.addEventListener('submit', addTodo);

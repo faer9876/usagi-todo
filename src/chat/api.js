@@ -1,15 +1,84 @@
 import { getChatBaseUrl, wsUrlFromHttp } from './config.js';
 
 const TOKEN_KEY = 'usagi-chat-token';
+const TOKEN_SESSION_KEY = 'usagi-chat-token-session';
+const AUTO_LOGIN_KEY = 'usagi-auto-login';
+const REMEMBER_ID_KEY = 'usagi-remember-login-id';
 const bridge = window.usagiTodo;
 
-export function getToken() {
-  return localStorage.getItem(TOKEN_KEY) || '';
+export function isAutoLoginEnabled() {
+  try {
+    const v = localStorage.getItem(AUTO_LOGIN_KEY);
+    return v !== '0';
+  } catch {
+    return true;
+  }
 }
 
-export function setToken(token) {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+export function setAutoLoginEnabled(enabled) {
+  try {
+    localStorage.setItem(AUTO_LOGIN_KEY, enabled ? '1' : '0');
+  } catch {
+    /* ignore */
+  }
+  if (!enabled) {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+    } catch {
+      /* ignore */
+    }
+  } else {
+    // promote session token to persistent when enabling
+    try {
+      const sessionTok = sessionStorage.getItem(TOKEN_SESSION_KEY);
+      if (sessionTok && !localStorage.getItem(TOKEN_KEY)) {
+        localStorage.setItem(TOKEN_KEY, sessionTok);
+        sessionStorage.removeItem(TOKEN_SESSION_KEY);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+  return isAutoLoginEnabled();
+}
+
+export function getRememberedLoginId() {
+  try {
+    return localStorage.getItem(REMEMBER_ID_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setRememberedLoginId(loginId) {
+  try {
+    const id = String(loginId || '').trim();
+    if (id) localStorage.setItem(REMEMBER_ID_KEY, id);
+    else localStorage.removeItem(REMEMBER_ID_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function getToken() {
+  try {
+    return localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_SESSION_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function setToken(token, { persist } = {}) {
+  const keep = typeof persist === 'boolean' ? persist : isAutoLoginEnabled();
+  try {
+    localStorage.removeItem(TOKEN_KEY);
+    sessionStorage.removeItem(TOKEN_SESSION_KEY);
+    if (!token) return;
+    if (keep) localStorage.setItem(TOKEN_KEY, token);
+    else sessionStorage.setItem(TOKEN_SESSION_KEY, token);
+  } catch {
+    /* ignore */
+  }
 }
 
 async function request(path, options = {}) {
@@ -55,12 +124,14 @@ async function request(path, options = {}) {
   return data;
 }
 
-export async function login(loginId, password) {
+export async function login(loginId, password, { persist } = {}) {
   const data = await request('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ login_id: loginId, password }),
   });
-  setToken(data.token);
+  const keep = typeof persist === 'boolean' ? persist : isAutoLoginEnabled();
+  setToken(data.token, { persist: keep });
+  if (keep) setRememberedLoginId(loginId);
   return data;
 }
 

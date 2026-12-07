@@ -480,9 +480,18 @@ export async function requireAppLogin({ onLoggedIn } = {}) {
   const errEl = document.getElementById('appLoginError');
   const idEl = document.getElementById('appLoginId');
   const pwEl = document.getElementById('appLoginPassword');
+  const autoEl = document.getElementById('appLoginAuto');
   const userLabel = document.getElementById('appUserLabel');
 
-  const { login, getMe, getToken, logout } = await import('./api.js');
+  const {
+    login,
+    getMe,
+    getToken,
+    logout,
+    isAutoLoginEnabled,
+    setAutoLoginEnabled,
+    getRememberedLoginId,
+  } = await import('./api.js');
 
   async function enter(data) {
     if (userLabel) userLabel.textContent = data.user?.login_id || '';
@@ -491,7 +500,13 @@ export async function requireAppLogin({ onLoggedIn } = {}) {
     await onLoggedIn?.(data);
   }
 
-  if (getToken()) {
+  if (autoEl) autoEl.checked = isAutoLoginEnabled();
+  if (idEl && !idEl.value) {
+    const remembered = getRememberedLoginId();
+    if (remembered) idEl.value = remembered;
+  }
+
+  if (isAutoLoginEnabled() && getToken()) {
     try {
       const me = await getMe();
       await enter(me);
@@ -511,7 +526,9 @@ export async function requireAppLogin({ onLoggedIn } = {}) {
       const btn = form.querySelector('button[type="submit"]');
       if (btn) btn.disabled = true;
       try {
-        const data = await login(idEl.value.trim(), pwEl.value);
+        const persist = autoEl ? Boolean(autoEl.checked) : isAutoLoginEnabled();
+        setAutoLoginEnabled(persist);
+        const data = await login(idEl.value.trim(), pwEl.value, { persist });
         await enter(data);
         resolve(data);
       } catch (err) {

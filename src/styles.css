@@ -1092,6 +1092,11 @@ body.is-dragging * {
   text-align: center;
 }
 
+.app-login-auto {
+  margin: 2px 0 0;
+  width: 100%;
+}
+
 .chat-users-view {
   display: flex;
   flex-direction: column;

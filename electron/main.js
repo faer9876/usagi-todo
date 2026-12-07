@@ -1505,7 +1505,19 @@ ipcMain.handle('chat:request', async (_event, payload) => {
   }
 });
 
+function safeUploadFilename(name) {
+  const raw = String(name || 'file').replace(/[/\\?%*:|"<>]/g, '_');
+  const base = path.basename(raw) || 'file';
+  // Keep ASCII for Content-Disposition; original name still sent in form field "name".
+  const ascii = base.replace(/[^\x20-\x7E]/g, '_');
+  return ascii.trim() || 'file';
+}
+
 function multipartUpload(pathName, token, fields, fileField) {
+  const https = require('https');
+  const http = require('http');
+  const { URL } = require('url');
+
   const boundary = `----UsagiUpload${Date.now()}${Math.random().toString(16).slice(2)}`;
   const parts = [];
   for (const [key, value] of Object.entries(fields)) {
@@ -1514,8 +1526,10 @@ function multipartUpload(pathName, token, fields, fileField) {
     );
   }
   if (fileField) {
+    const filename = safeUploadFilename(fileField.filename);
+    const mime = String(fileField.mime || 'application/octet-stream');
     parts.push(
-      `--${boundary}\r\nContent-Disposition: form-data; name="${fileField.name}"; filename="${fileField.filename}"\r\nContent-Type: ${fileField.mime}\r\n\r\n`
+      `--${boundary}\r\nContent-Disposition: form-data; name="${fileField.name}"; filename="${filename}"\r\nContent-Type: ${mime}\r\n\r\n`
     );
   }
   const head = Buffer.from(parts.join(''), 'utf8');
@@ -1525,55 +1539,52 @@ function multipartUpload(pathName, token, fields, fileField) {
     : Buffer.concat([head, tail]);
 
   const base = getChatBaseUrl();
-  const url = `${base}${pathName}`;
+  const target = new URL(`${base}${pathName}`);
+  const lib = target.protocol === 'https:' ? https : http;
 
   return new Promise((resolve, reject) => {
-    let settled = false;
-    const finish = (err, value) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (err) reject(err);
-      else resolve(value);
-    };
-    const timer = setTimeout(() => finish(new Error('upload timeout 60s')), 60000);
-
-    let req;
-    try {
-      req = net.request({ url, method: 'POST', session: session.defaultSession });
-    } catch (err) {
-      finish(err);
-      return;
-    }
-    req.setHeader('Content-Type', `multipart/form-data; boundary=${boundary}`);
-    req.setHeader('Content-Length', String(body.length));
-    req.setHeader('User-Agent', 'UsagiTodo-Electron');
-    if (token) req.setHeader('Authorization', `Bearer ${token}`);
-
-    const chunks = [];
-    req.on('response', (response) => {
-      response.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
-      response.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        let data = {};
-        try {
-          data = text ? JSON.parse(text) : {};
-        } catch {
-          data = { raw: text };
-        }
-        const status = Number(response.statusCode) || 0;
-        finish(null, { res: { ok: status >= 200 && status < 300, status }, data, base });
-      });
-      response.on('error', (err) => finish(err));
+    const req = lib.request(
+      {
+        protocol: target.protocol,
+        hostname: target.hostname,
+        port: target.port || (target.protocol === 'https:' ? 443 : 80),
+        path: `${target.pathname}${target.search}`,
+        method: 'POST',
+        headers: {
+          Accept: 'application/json',
+          'Content-Type': `multipart/form-data; boundary=${boundary}`,
+          'Content-Length': body.length,
+          'User-Agent': 'UsagiTodo-Electron',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        timeout: 60000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let data = {};
+          try {
+            data = text ? JSON.parse(text) : {};
+          } catch {
+            data = { raw: text };
+          }
+          const status = Number(res.statusCode) || 0;
+          resolve({
+            res: { ok: status >= 200 && status < 300, status },
+            data,
+            base,
+          });
+        });
+      }
+    );
+    req.on('timeout', () => {
+      req.destroy(new Error('upload timeout 60s'));
     });
-    req.on('error', (err) => finish(err));
-
-    try {
-      req.write(body);
-      req.end();
-    } catch (err) {
-      finish(err);
-    }
+    req.on('error', reject);
+    req.write(body);
+    req.end();
   });
 }
 

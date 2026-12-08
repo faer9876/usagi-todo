@@ -206,15 +206,27 @@ export function initChatUi({
 
   function showUsers() {
     peer = null;
-    els.usersView?.classList.remove('hidden');
-    els.roomView?.classList.add('hidden');
+    if (els.usersView) {
+      els.usersView.classList.remove('hidden');
+      els.usersView.hidden = false;
+    }
+    if (els.roomView) {
+      els.roomView.classList.add('hidden');
+      els.roomView.hidden = true;
+    }
     if (els.panelTitle) els.panelTitle.textContent = '채팅';
     renderUsers();
   }
 
   function showRoom() {
-    els.usersView?.classList.add('hidden');
-    els.roomView?.classList.remove('hidden');
+    if (els.usersView) {
+      els.usersView.classList.add('hidden');
+      els.usersView.hidden = true;
+    }
+    if (els.roomView) {
+      els.roomView.classList.remove('hidden');
+      els.roomView.hidden = false;
+    }
     if (els.panelTitle) els.panelTitle.textContent = '1:1 채팅';
     if (els.peerName) els.peerName.textContent = peer?.display_name || peer?.login_id || '상대';
     setPeerOnline(Boolean(peer?.online));

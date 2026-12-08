@@ -989,8 +989,9 @@ body.is-dragging * {
 }
 
 .chat-login-view.hidden,
-.chat-room-view.hidden {
-  display: none;
+.chat-room-view.hidden,
+.chat-users-view.hidden {
+  display: none !important;
 }
 
 .chat-login-form {
@@ -1522,12 +1523,21 @@ html.is-mobile-web .chat-compose-dock {
   flex-shrink: 0;
 }
 
-html.is-mobile-web .chat-users-view,
-html.is-mobile-web .chat-room-view {
+html.is-mobile-web .chat-users-view:not(.hidden),
+html.is-mobile-web .chat-room-view:not(.hidden) {
   min-height: 0;
   flex: 1;
   display: flex;
   flex-direction: column;
+}
+
+html.is-mobile-web .chat-users-view.hidden,
+html.is-mobile-web .chat-room-view.hidden {
+  display: none !important;
+  flex: 0 0 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
 }
 
 html.is-mobile-web .chat-messages,

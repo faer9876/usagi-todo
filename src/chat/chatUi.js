@@ -611,8 +611,12 @@ export function initChatUi({
   }
 
   function openPanel() {
-    if (hostOnly) {
-      bridge?.openChatWindow?.({}).catch?.(() => {});
+    if (hostOnly && bridge?.openChatWindow) {
+      bridge.openChatWindow({}).catch?.(() => {});
+      return;
+    }
+    if (hostOnly && !els.panel) {
+      window.location.assign('./chat-window.html');
       return;
     }
     panelOpen = true;
@@ -624,6 +628,10 @@ export function initChatUi({
   function closePanel() {
     if (standaloneWindow && bridge?.closeChatWindow) {
       bridge.closeChatWindow().catch?.(() => {});
+      return;
+    }
+    if (standaloneWindow && !bridge?.closeChatWindow) {
+      window.location.assign('./index.html');
       return;
     }
     panelOpen = false;
@@ -783,8 +791,13 @@ export function initChatUi({
   });
 
   async function openPeerById(peerId) {
-    if (hostOnly) {
-      bridge?.openChatWindow?.({ peer_id: peerId || null }).catch?.(() => {});
+    if (hostOnly && bridge?.openChatWindow) {
+      bridge.openChatWindow({ peer_id: peerId || null }).catch?.(() => {});
+      return;
+    }
+    if (hostOnly && !els.panel) {
+      const q = peerId ? `?peer=${encodeURIComponent(peerId)}` : '';
+      window.location.assign(`./chat-window.html${q}`);
       return;
     }
     if (!peerId) {

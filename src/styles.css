@@ -1425,3 +1425,59 @@ body.is-dragging * {
   display: block;
 }
 
+.pwa-install-hint {
+  margin: 0 0 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+@media (max-width: 720px) {
+  html,
+  body.app-body {
+    overflow: auto;
+    min-height: 100%;
+    min-height: 100dvh;
+  }
+
+  .app-shell {
+    min-height: 100dvh;
+    padding: 10px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+    gap: 6px;
+  }
+
+  .header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .todo-item {
+    min-height: 44px;
+  }
+
+  .chat-window-body,
+  .chat-window-shell,
+  .chat-panel-window {
+    height: 100%;
+    min-height: 100dvh;
+  }
+
+  .chat-panel-window {
+    width: 100%;
+    max-width: none;
+    border-radius: 0;
+  }
+
+  .chat-composer {
+    padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .chat-input {
+    min-height: 64px;
+  }
+
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+}
+

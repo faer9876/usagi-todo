@@ -212,6 +212,17 @@ export async function markRead(peerId) {
   });
 }
 
+export async function fetchTodosRemote() {
+  return request('/todos');
+}
+
+export async function saveTodosRemote(todos) {
+  return request('/todos', {
+    method: 'PUT',
+    body: JSON.stringify({ todos: Array.isArray(todos) ? todos : [] }),
+  });
+}
+
 export async function listStickers() {
   return request('/stickers');
 }

@@ -79,6 +79,11 @@ db.exec(`
     read_at text,
     unique (sender_id, client_msg_id)
   );
+  create table if not exists user_todos (
+    user_id text primary key references profiles(id) on delete cascade,
+    payload text not null default '[]',
+    updated_at text not null
+  );
 `);
 
 function ensureColumn(table, column, ddl) {
@@ -604,6 +609,45 @@ app.post('/messages/read', requireAuth, (req, res) => {
     peerId,
   ]);
   res.json({ ok: true, read_at: at });
+});
+
+app.get('/todos', requireAuth, (req, res) => {
+  const row = db.prepare('select payload, updated_at from user_todos where user_id = ?').get(req.user.id);
+  let todos = [];
+  if (row?.payload) {
+    try {
+      const parsed = JSON.parse(row.payload);
+      todos = Array.isArray(parsed) ? parsed : [];
+    } catch {
+      todos = [];
+    }
+  }
+  res.json({ todos, updated_at: row?.updated_at || null });
+});
+
+app.put('/todos', requireAuth, (req, res) => {
+  const list = Array.isArray(req.body?.todos) ? req.body.todos : null;
+  if (!list) {
+    res.status(400).json({ error: 'todos array required' });
+    return;
+  }
+  let payload;
+  try {
+    payload = JSON.stringify(list);
+  } catch {
+    res.status(400).json({ error: 'todos not serializable' });
+    return;
+  }
+  if (payload.length > 1_500_000) {
+    res.status(413).json({ error: 'todos too large' });
+    return;
+  }
+  const at = nowIso();
+  db.prepare(
+    `insert into user_todos (user_id, payload, updated_at) values (?, ?, ?)
+     on conflict(user_id) do update set payload = excluded.payload, updated_at = excluded.updated_at`
+  ).run(req.user.id, payload, at);
+  res.json({ ok: true, updated_at: at, todos: list });
 });
 
 app.get('/stickers', requireAuth, (req, res) => {

@@ -18,7 +18,14 @@ import {
   sortSection,
 } from './todo-schedule.js';
 import { initChatUi, requireAppLogin, appLogout } from './chat/chatUi.js';
-import { changePassword, isAutoLoginEnabled, setAutoLoginEnabled } from './chat/api.js';
+import {
+  changePassword,
+  isAutoLoginEnabled,
+  setAutoLoginEnabled,
+  getToken,
+  fetchTodosRemote,
+  saveTodosRemote,
+} from './chat/api.js';
 
 const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
@@ -28,6 +35,7 @@ const FOOTER_TEXT_KEY = 'usagi-todo-footer-text';
 const FOOTER_MARQUEE_KEY = 'usagi-todo-footer-marquee';
 const REACTIVATE_DATE_KEY = 'usagi-todo-reactivate-date';
 const DATA_KEY = 'usagi-todo-data';
+const TODOS_UPDATED_KEY = 'usagi-todo-updated-at';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
 const DEFAULT_FOOTER_TEXT =
@@ -494,12 +502,27 @@ async function reorderByDrop(dragId, targetId, after = false) {
   render();
 }
 
-async function persist() {
+async function persistLocal() {
   if (api?.saveTodos) {
     await api.saveTodos(todos);
   } else {
     writeScoped(DATA_KEY, JSON.stringify(todos));
   }
+}
+
+async function persistRemote() {
+  if (!getToken()) return;
+  try {
+    const data = await saveTodosRemote(todos);
+    if (data?.updated_at) writeScoped(TODOS_UPDATED_KEY, data.updated_at);
+  } catch (err) {
+    console.error('[todos sync save]', err);
+  }
+}
+
+async function persist() {
+  await persistLocal();
+  await persistRemote();
 }
 
 async function loadTodos() {
@@ -511,6 +534,32 @@ async function loadTodos() {
     } catch {
       todos = [];
     }
+  }
+  if (!Array.isArray(todos)) todos = [];
+
+  if (!getToken()) return;
+
+  try {
+    const remote = await fetchTodosRemote();
+    const remoteTodos = Array.isArray(remote?.todos) ? remote.todos : [];
+    const remoteUpdated = remote?.updated_at || '';
+    const localUpdated = readScoped(TODOS_UPDATED_KEY, '') || '';
+
+    if (remoteTodos.length) {
+      if (!todos.length || (remoteUpdated && remoteUpdated >= localUpdated)) {
+        todos = remoteTodos;
+        await persistLocal();
+        if (remoteUpdated) writeScoped(TODOS_UPDATED_KEY, remoteUpdated);
+      } else {
+        await persistRemote();
+      }
+    } else if (todos.length) {
+      await persistRemote();
+    } else if (remoteUpdated) {
+      writeScoped(TODOS_UPDATED_KEY, remoteUpdated);
+    }
+  } catch (err) {
+    console.error('[todos sync load]', err);
   }
 }
 
@@ -1138,7 +1187,7 @@ async function init() {
   let session = null;
   const chat = initChatUi({
     getSession: () => session,
-    externalWindow: true,
+    externalWindow: Boolean(api?.openChatWindow),
     notify: async (title, body, meta = {}) => {
       try {
         const chatOpen = await api?.isChatWindowOpen?.();
@@ -1151,6 +1200,8 @@ async function init() {
           });
         } else if (api?.testNotify) {
           api.testNotify(`${title}${body ? `: ${body}` : ''}`);
+        } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          new Notification(title, { body: body || '' });
         }
       } catch {
         /* ignore */

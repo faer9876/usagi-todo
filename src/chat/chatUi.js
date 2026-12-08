@@ -220,6 +220,48 @@ export function initChatUi({
     setPeerOnline(Boolean(peer?.online));
   }
 
+  function setBubbleUnread(li, unread) {
+    if (!li) return;
+    const foot = li.querySelector('.chat-bubble-foot');
+    let badge = foot?.querySelector('.chat-msg-unread');
+    if (unread) {
+      li.dataset.unread = '1';
+      if (!badge && foot) {
+        badge = document.createElement('span');
+        badge.className = 'chat-msg-unread';
+        badge.textContent = '1';
+        badge.title = '읽지 않음';
+        foot.insertBefore(badge, foot.firstChild);
+      }
+    } else {
+      delete li.dataset.unread;
+      badge?.remove();
+    }
+  }
+
+  function clearOutgoingUnreadForReader(readerId) {
+    if (!peer || peer.id !== readerId || !els.messages) return;
+    els.messages.querySelectorAll('.chat-bubble.mine[data-unread="1"]').forEach((li) => {
+      setBubbleUnread(li, false);
+    });
+  }
+
+  async function syncOutgoingReadState() {
+    if (!peer || !els.messages) return;
+    const pending = els.messages.querySelectorAll('.chat-bubble.mine[data-unread="1"]');
+    if (!pending.length) return;
+    const data = await listMessages(peer.id);
+    const myId = sessionMe()?.id;
+    const readMap = new Map();
+    for (const msg of data.messages || []) {
+      if (!msg?.id || msg.sender_id !== myId) continue;
+      readMap.set(msg.id, msg.read_at || null);
+    }
+    pending.forEach((li) => {
+      if (readMap.get(li.dataset.id)) setBubbleUnread(li, false);
+    });
+  }
+
   function appendMessage(msg, mine) {
     if (!els.messages || !msg) return;
     if (els.messages.querySelector(`[data-id="${msg.id}"]`)) return;
@@ -260,12 +302,16 @@ export function initChatUi({
       li.appendChild(document.createTextNode(msg.body || ''));
     }
 
+    const foot = document.createElement('div');
+    foot.className = 'chat-bubble-foot';
     const meta = document.createElement('time');
     meta.textContent = new Date(msg.created_at).toLocaleTimeString('ko-KR', {
       hour: '2-digit',
       minute: '2-digit',
     });
-    li.appendChild(meta);
+    foot.appendChild(meta);
+    li.appendChild(foot);
+    if (mine && !msg.read_at) setBubbleUnread(li, true);
     els.messages.appendChild(li);
     els.messages.scrollTop = els.messages.scrollHeight;
   }
@@ -488,6 +534,9 @@ export function initChatUi({
       if (event === 'message.new' && payload?.message) {
         handleIncomingMessage(payload.message);
       }
+      if (event === 'read.updated' && payload?.reader_id) {
+        clearOutgoingUnreadForReader(payload.reader_id);
+      }
     });
 
     pollTimer = setInterval(async () => {
@@ -516,6 +565,7 @@ export function initChatUi({
           }
         }
 
+        await syncOutgoingReadState().catch(() => {});
         await syncUnreadFromInbox({ bumpCursor: false });
       } catch {
         /* ignore */

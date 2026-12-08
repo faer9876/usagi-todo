@@ -1769,18 +1769,67 @@ html.is-mobile-web .list-panel {
 }
 
 html.is-mobile-web .dialog {
-  width: min(94vw, 400px);
-  max-width: calc(100vw - 28px);
-  margin: auto;
+  width: calc(100vw - 32px);
+  max-width: calc(100vw - 32px);
+  max-height: calc(var(--app-height, 100dvh) - 20px);
+  margin: 10px auto;
+  overflow: hidden;
+  border-radius: 16px;
+  box-sizing: border-box;
 }
 
 html.is-mobile-web .dialog-body {
-  padding: 18px 18px 16px;
+  gap: 8px;
+  padding: 12px 14px 10px;
+  max-height: calc(var(--app-height, 100dvh) - 20px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  box-sizing: border-box;
+}
+
+html.is-mobile-web .dialog-body h2 {
+  font-size: 0.98rem;
+}
+
+html.is-mobile-web .dialog .field {
+  gap: 4px;
+}
+
+html.is-mobile-web .dialog .field-label {
+  font-size: 0.75rem;
+}
+
+html.is-mobile-web .dialog .input {
+  padding: 7px 10px;
+  border-radius: 10px;
+  font-size: 16px;
+  min-height: 38px;
+}
+
+html.is-mobile-web .dialog .chip {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 0.8rem;
+}
+
+html.is-mobile-web .dialog .color-swatch {
+  width: 20px;
+  height: 20px;
 }
 
 html.is-mobile-web .dialog-actions {
-  padding-right: 2px;
-  gap: 10px;
+  gap: 8px;
+  margin-top: 0;
+}
+
+html.is-mobile-web .dialog-actions .primary-btn,
+html.is-mobile-web .dialog-actions .ghost-btn {
+  min-width: 64px;
+  min-height: 36px;
+  padding: 7px 12px;
 }
 
 html.is-mobile-web .todo-item {
@@ -1869,22 +1918,36 @@ html.is-mobile-web .chat-ladder-cols {
 }
 
 html.is-mobile-web .chat-composer {
-  padding: 8px 12px 6px;
-  gap: 6px;
+  padding: 6px 10px 2px;
+  gap: 4px;
 }
 
 html.is-mobile-web.is-pwa .chat-composer {
-  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
+  /* home indicator만 최소 반영 — 불필요한 하단 빈 공간 축소 */
+  padding-bottom: max(2px, calc(env(safe-area-inset-bottom, 0px) - 12px));
 }
 
 html.is-mobile-web .chat-input {
-  min-height: 44px;
-  max-height: 120px;
+  min-height: 36px;
+  max-height: 96px;
   font-size: 16px;
+  padding: 8px 10px;
+  line-height: 1.35;
+}
+
+html.is-mobile-web .chat-send-btn {
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+html.is-mobile-web .chat-tool-btn,
+html.is-mobile-web .chat-upload-label {
+  padding: 4px 6px;
 }
 
 html.is-mobile-web .field-row {
-  grid-template-columns: 1fr;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
 }
 
 html.is-mobile-web .app-login-gate {

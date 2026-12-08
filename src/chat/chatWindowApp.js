@@ -1,4 +1,5 @@
 import { initChatUi, requireAppLogin } from './chatUi.js';
+import { bindAppViewport } from '../viewport.js';
 
 const api = window.usagiTodo;
 
@@ -16,6 +17,7 @@ function applyStandaloneClass() {
 
 async function boot() {
   applyStandaloneClass();
+  bindAppViewport();
   let session = null;
   const params = new URLSearchParams(window.location.search);
   const initialPeerId = params.get('peer') || '';

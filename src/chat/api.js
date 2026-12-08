@@ -223,6 +223,34 @@ export async function saveTodosRemote(todos) {
   });
 }
 
+export async function fetchAppearanceRemote() {
+  return request('/appearance');
+}
+
+export async function saveAppearanceMetaRemote({ bg_name } = {}) {
+  return request('/appearance', {
+    method: 'PUT',
+    body: JSON.stringify({ bg_name }),
+  });
+}
+
+export async function uploadAppearanceBackgroundRemote(file, bgName) {
+  const form = new FormData();
+  form.append('file', file, file.name || bgName || 'background.png');
+  if (bgName) form.append('bg_name', bgName);
+  return request('/appearance/background', { method: 'POST', body: form });
+}
+
+export async function uploadAppearanceLogoRemote(file) {
+  const form = new FormData();
+  form.append('file', file, file.name || 'logo.png');
+  return request('/appearance/logo', { method: 'POST', body: form });
+}
+
+export async function deleteAppearanceLogoRemote() {
+  return request('/appearance/logo', { method: 'DELETE' });
+}
+
 export async function listStickers() {
   return request('/stickers');
 }

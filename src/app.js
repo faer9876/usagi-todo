@@ -25,7 +25,12 @@ import {
   getToken,
   fetchTodosRemote,
   saveTodosRemote,
+  fetchAppearanceRemote,
+  saveAppearanceMetaRemote,
+  uploadAppearanceBackgroundRemote,
+  uploadAppearanceLogoRemote,
 } from './chat/api.js';
+import { bindAppViewport } from './viewport.js';
 
 const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
@@ -36,6 +41,9 @@ const FOOTER_MARQUEE_KEY = 'usagi-todo-footer-marquee';
 const REACTIVATE_DATE_KEY = 'usagi-todo-reactivate-date';
 const DATA_KEY = 'usagi-todo-data';
 const TODOS_UPDATED_KEY = 'usagi-todo-updated-at';
+const APPEARANCE_UPDATED_KEY = 'usagi-appearance-updated-at';
+const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
+const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
 const DEFAULT_FOOTER_TEXT =
@@ -783,7 +791,69 @@ async function saveEdit(event) {
   render();
 }
 
-function applyBackgroundByName(name) {
+function dataUrlToFile(dataUrl, filename = 'image.png') {
+  const parts = String(dataUrl || '').split(',');
+  if (parts.length < 2) return null;
+  const meta = parts[0];
+  const b64 = parts.slice(1).join(',');
+  const mime = /data:([^;]+)/.exec(meta)?.[1] || 'image/png';
+  try {
+    const bin = atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) arr[i] = bin.charCodeAt(i);
+    const ext = mime.split('/')[1] || 'png';
+    const name = /\.[a-z0-9]+$/i.test(filename) ? filename : `${filename}.${ext}`;
+    return new File([arr], name, { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+async function syncBackgroundToRemote(name, dataUrl) {
+  if (!getToken()) return;
+  try {
+    if (!name || name === DEFAULT_BG_NAME) {
+      const data = await saveAppearanceMetaRemote({ bg_name: DEFAULT_BG_NAME });
+      if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
+      return;
+    }
+    if (!dataUrl || String(dataUrl).startsWith('http')) {
+      const data = await saveAppearanceMetaRemote({ bg_name: name });
+      if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
+      return;
+    }
+    const file = dataUrlToFile(dataUrl, name);
+    if (!file) return;
+    const data = await uploadAppearanceBackgroundRemote(file, name);
+    if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
+  } catch (err) {
+    console.error('[appearance bg sync]', err);
+  }
+}
+
+async function syncLogoToRemote(dataUrl) {
+  if (!getToken() || !dataUrl) return;
+  if (String(dataUrl).startsWith('http')) return;
+  try {
+    const file = dataUrlToFile(dataUrl, 'logo.png');
+    if (!file) return;
+    const data = await uploadAppearanceLogoRemote(file);
+    if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
+  } catch (err) {
+    console.error('[appearance logo sync]', err);
+  }
+}
+
+function upsertCloudBackground(name, url) {
+  if (!url) return;
+  const label = name && name !== DEFAULT_BG_NAME ? name : '동기화 배경';
+  const entry = { name: CLOUD_BG_NAME, label, dataUrl: url, cloud: true };
+  const idx = customBackgrounds.findIndex((b) => b.name === CLOUD_BG_NAME || b.cloud);
+  if (idx >= 0) customBackgrounds[idx] = entry;
+  else customBackgrounds.unshift(entry);
+}
+
+function applyBackgroundByName(name, { syncRemote = true } = {}) {
   const saveBg = (value) => {
     writeScoped(BG_KEY, value);
     if (api?.setAccountPrefs) {
@@ -793,6 +863,7 @@ function applyBackgroundByName(name) {
   if (!name || name === DEFAULT_BG_NAME) {
     els.bgImage.src = DEFAULT_BG;
     saveBg(DEFAULT_BG_NAME);
+    if (syncRemote) syncBackgroundToRemote(DEFAULT_BG_NAME, null);
     return;
   }
   const found = customBackgrounds.find(
@@ -801,10 +872,12 @@ function applyBackgroundByName(name) {
   if (found) {
     els.bgImage.src = found.dataUrl;
     saveBg(found.name);
+    if (syncRemote) syncBackgroundToRemote(found.name, found.dataUrl);
     return;
   }
   els.bgImage.src = DEFAULT_BG;
   saveBg(DEFAULT_BG_NAME);
+  if (syncRemote) syncBackgroundToRemote(DEFAULT_BG_NAME, null);
 }
 
 function pickAutoBackgroundName() {
@@ -823,10 +896,12 @@ async function refreshBackgroundsHint() {
     els.bgHint.innerHTML = p
       ? `폴더에 넣거나 아래에서 업로드할 수 있어요.<br/><code>${p}</code>`
       : '기본 일러스트, 폴더 이미지, 또는 직접 업로드';
+    return;
   }
+  els.bgHint.textContent = '업로드하면 PC·모바일 계정에 같이 저장돼요.';
 }
 
-function applyLogoDataUrl(dataUrl) {
+function applyLogoDataUrl(dataUrl, { syncRemote = false, cache = true } = {}) {
   if (dataUrl) {
     if (els.brandLogo) {
       els.brandLogo.src = dataUrl;
@@ -838,44 +913,104 @@ function applyLogoDataUrl(dataUrl) {
       els.profilePreviewImg.hidden = false;
     }
     if (els.profilePreviewFallback) els.profilePreviewFallback.hidden = true;
+    if (cache && String(dataUrl).startsWith('data:')) {
+      writeScoped(LOGO_CACHE_KEY, dataUrl);
+    }
+    if (syncRemote) syncLogoToRemote(dataUrl);
     return;
   }
   if (els.brandLogo) els.brandLogo.hidden = true;
   if (els.brandFallback) els.brandFallback.hidden = false;
   if (els.profilePreviewImg) els.profilePreviewImg.hidden = true;
   if (els.profilePreviewFallback) els.profilePreviewFallback.hidden = false;
+  if (cache) writeScoped(LOGO_CACHE_KEY, '');
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(reader.error || new Error('read failed'));
+    reader.readAsDataURL(file);
+  });
 }
 
 async function uploadBackground() {
-  if (!api?.importBackground) {
-    alert('이 환경에서는 업로드를 지원하지 않아요. 폴더 열기로 이미지를 넣어 주세요.');
+  if (api?.importBackground) {
+    try {
+      const result = await api.importBackground();
+      if (!result || result.canceled || !result.ok) return;
+      if (api.listBackgrounds) {
+        customBackgrounds = await api.listBackgrounds();
+      }
+      applyBackgroundByName(result.name);
+      renderBgOptions();
+    } catch (err) {
+      alert(`배경 업로드 실패\n${err && err.message ? err.message : err}`);
+    }
     return;
   }
-  try {
-    const result = await api.importBackground();
-    if (!result || result.canceled || !result.ok) return;
-    if (api.listBackgrounds) {
-      customBackgrounds = await api.listBackgrounds();
-    }
-    applyBackgroundByName(result.name);
-    renderBgOptions();
-  } catch (err) {
-    alert(`배경 업로드 실패\n${err && err.message ? err.message : err}`);
+
+  const input = document.getElementById('webBgFileInput');
+  if (!input) {
+    alert('이 환경에서는 업로드를 지원하지 않아요.');
+    return;
   }
+  input.value = '';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const name = file.name || 'upload.png';
+      const entry = { name, label: name, dataUrl };
+      const idx = customBackgrounds.findIndex(
+        (b) => b.name.toLowerCase() === name.toLowerCase()
+      );
+      if (idx >= 0) customBackgrounds[idx] = entry;
+      else customBackgrounds.push(entry);
+      applyBackgroundByName(name);
+      renderBgOptions();
+    } catch (err) {
+      alert(`배경 업로드 실패\n${err && err.message ? err.message : err}`);
+    }
+  };
+  input.click();
 }
 
 async function uploadLogo() {
-  if (!api?.importLogo) {
-    alert('이 환경에서는 업로드를 지원하지 않아요. backgrounds 폴더에 logo.png를 넣어 주세요.');
+  if (api?.importLogo) {
+    try {
+      const result = await api.importLogo();
+      if (!result || result.canceled || !result.ok) return;
+      applyLogoDataUrl(result.dataUrl || null, { syncRemote: true });
+    } catch (err) {
+      alert(`프로필 업로드 실패\n${err && err.message ? err.message : err}`);
+    }
     return;
   }
-  try {
-    const result = await api.importLogo();
-    if (!result || result.canceled || !result.ok) return;
-    applyLogoDataUrl(result.dataUrl || null);
-  } catch (err) {
-    alert(`프로필 업로드 실패\n${err && err.message ? err.message : err}`);
+
+  const input = document.getElementById('webLogoFileInput');
+  if (!input) {
+    alert('이 환경에서는 업로드를 지원하지 않아요.');
+    return;
   }
+  input.value = '';
+  input.onchange = async () => {
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      applyLogoDataUrl(dataUrl, { syncRemote: false });
+      if (getToken()) {
+        const data = await uploadAppearanceLogoRemote(file);
+        if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
+      }
+    } catch (err) {
+      alert(`프로필 업로드 실패\n${err && err.message ? err.message : err}`);
+    }
+  };
+  input.click();
 }
 
 function renderBgOptions() {
@@ -908,9 +1043,68 @@ function renderBgOptions() {
 }
 
 async function initLogo() {
-  if (!api?.getLogo) return;
-  const logo = await api.getLogo();
-  applyLogoDataUrl(logo || null);
+  let logo = null;
+  if (api?.getLogo) {
+    logo = await api.getLogo();
+  }
+  if (!logo) {
+    logo = readScoped(LOGO_CACHE_KEY, '') || null;
+  }
+  applyLogoDataUrl(logo || null, { syncRemote: false, cache: Boolean(logo) });
+}
+
+async function syncAppearanceFromRemote() {
+  if (!getToken()) return;
+  try {
+    const remote = await fetchAppearanceRemote();
+    const remoteUpdated = remote?.updated_at || '';
+    const localUpdated = readScoped(APPEARANCE_UPDATED_KEY, '') || '';
+
+    if (remote?.logo_url) {
+      applyLogoDataUrl(remote.logo_url, { syncRemote: false, cache: false });
+    } else if (api?.getLogo) {
+      const localLogo = await api.getLogo();
+      if (localLogo && (!remoteUpdated || localUpdated >= remoteUpdated)) {
+        await syncLogoToRemote(localLogo);
+      }
+    } else {
+      const cached = readScoped(LOGO_CACHE_KEY, '');
+      if (cached && (!remoteUpdated || localUpdated >= remoteUpdated)) {
+        await syncLogoToRemote(cached);
+      }
+    }
+
+    if (remote?.bg_url) {
+      upsertCloudBackground(remote.bg_name || CLOUD_BG_NAME, remote.bg_url);
+      const preferCloud =
+        !localUpdated ||
+        !remoteUpdated ||
+        remoteUpdated >= localUpdated ||
+        !customBackgrounds.some(
+          (b) =>
+            b.name !== CLOUD_BG_NAME &&
+            b.name.toLowerCase() === String(readScoped(BG_KEY, '')).toLowerCase()
+        );
+      if (preferCloud) {
+        applyBackgroundByName(CLOUD_BG_NAME, { syncRemote: false });
+        writeScoped(BG_KEY, remote.bg_name || CLOUD_BG_NAME);
+      }
+    } else if (remote?.bg_name === DEFAULT_BG_NAME) {
+      /* keep local selection unless empty */
+    } else {
+      const saved = readScoped(BG_KEY, '') || '';
+      const found = customBackgrounds.find(
+        (b) => b.name.toLowerCase() === saved.toLowerCase()
+      );
+      if (found?.dataUrl && !String(found.dataUrl).startsWith('http')) {
+        await syncBackgroundToRemote(found.name, found.dataUrl);
+      }
+    }
+
+    if (remoteUpdated) writeScoped(APPEARANCE_UPDATED_KEY, remoteUpdated);
+  } catch (err) {
+    console.error('[appearance sync load]', err);
+  }
 }
 
 async function initBackgrounds() {
@@ -933,11 +1127,14 @@ async function initBackgrounds() {
     const exists = customBackgrounds.some(
       (b) => b.name.toLowerCase() === saved.toLowerCase()
     );
-    applyBackgroundByName(exists ? saved : pickAutoBackgroundName());
-    return;
+    applyBackgroundByName(exists ? saved : pickAutoBackgroundName(), {
+      syncRemote: false,
+    });
+  } else {
+    applyBackgroundByName(pickAutoBackgroundName(), { syncRemote: false });
   }
-  // 저장된 선택이 없으면 bg.png 등 자동 적용
-  applyBackgroundByName(pickAutoBackgroundName());
+  await syncAppearanceFromRemote();
+  renderBgOptions();
 }
 
 function bindFilters() {
@@ -1227,6 +1424,7 @@ function setupPwaInstallBanner() {
 
 async function init() {
   applyStandaloneClass();
+  bindAppViewport();
   setupPwaInstallBanner();
   let session = null;
   const chat = initChatUi({

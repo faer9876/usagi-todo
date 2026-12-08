@@ -20,13 +20,16 @@ const HOST = process.env.USAGI_CHAT_HOST || '0.0.0.0';
 const DATA_DIR = path.join(__dirname, 'data');
 const STICKER_DIR = path.join(DATA_DIR, 'stickers');
 const FILES_DIR = path.join(DATA_DIR, 'files');
+const APPEARANCE_DIR = path.join(DATA_DIR, 'appearance');
 const DB_PATH = path.join(DATA_DIR, 'chat.sqlite');
 const ONLINE_MS = 45 * 1000;
 const ADMIN_LOGIN_ID = 'ybkim';
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const MAX_APPEARANCE_BYTES = 8 * 1024 * 1024;
 
 fs.mkdirSync(STICKER_DIR, { recursive: true });
 fs.mkdirSync(FILES_DIR, { recursive: true });
+fs.mkdirSync(APPEARANCE_DIR, { recursive: true });
 
 const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
@@ -82,6 +85,13 @@ db.exec(`
   create table if not exists user_todos (
     user_id text primary key references profiles(id) on delete cascade,
     payload text not null default '[]',
+    updated_at text not null
+  );
+  create table if not exists user_appearance (
+    user_id text primary key references profiles(id) on delete cascade,
+    bg_name text not null default '__default__',
+    bg_path text,
+    logo_path text,
     updated_at text not null
   );
 `);
@@ -180,6 +190,22 @@ const mediaUpload = multer({
     },
   }),
   limits: { fileSize: MAX_FILE_BYTES },
+});
+
+const appearanceUpload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => cb(null, APPEARANCE_DIR),
+    filename: (_req, file, cb) => {
+      const ext = path.extname(file.originalname || '').toLowerCase() || '.png';
+      const safe = ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext) ? ext : '.png';
+      cb(null, `${uuidv4()}${safe}`);
+    },
+  }),
+  limits: { fileSize: MAX_APPEARANCE_BYTES },
+  fileFilter: (_req, file, cb) => {
+    const ok = /image\/(png|jpeg|jpg|gif|webp)/i.test(file.mimetype || '');
+    cb(ok ? null : new Error('image only'), ok);
+  },
 });
 
 function classifyMedia(mime, forced) {
@@ -282,6 +308,41 @@ function publicFile(row, req) {
     media_kind: row.media_kind,
     url: `${base}/files/${row.storage_path}`,
     created_at: row.created_at,
+  };
+}
+
+function unlinkAppearanceFile(relPath) {
+  if (!relPath) return;
+  try {
+    fs.unlinkSync(path.join(APPEARANCE_DIR, relPath));
+  } catch {
+    /* ignore */
+  }
+}
+
+function getAppearanceRow(userId) {
+  return db.prepare('select * from user_appearance where user_id = ?').get(userId) || null;
+}
+
+function ensureAppearanceRow(userId) {
+  const existing = getAppearanceRow(userId);
+  if (existing) return existing;
+  const at = nowIso();
+  db.prepare(
+    `insert into user_appearance (user_id, bg_name, bg_path, logo_path, updated_at)
+     values (?, '__default__', null, null, ?)`
+  ).run(userId, at);
+  return getAppearanceRow(userId);
+}
+
+function publicAppearance(row, req) {
+  const base = publicBase(req);
+  const bgName = row?.bg_name || '__default__';
+  return {
+    bg_name: bgName,
+    bg_url: row?.bg_path ? `${base}/appearance/${row.bg_path}` : null,
+    logo_url: row?.logo_path ? `${base}/appearance/${row.logo_path}` : null,
+    updated_at: row?.updated_at || null,
   };
 }
 
@@ -650,6 +711,83 @@ app.put('/todos', requireAuth, (req, res) => {
   res.json({ ok: true, updated_at: at, todos: list });
 });
 
+app.get('/appearance', requireAuth, (req, res) => {
+  const row = getAppearanceRow(req.user.id);
+  res.json(publicAppearance(row, req));
+});
+
+app.put('/appearance', requireAuth, (req, res) => {
+  const row = ensureAppearanceRow(req.user.id);
+  const bgName =
+    typeof req.body?.bg_name === 'string' && req.body.bg_name.trim()
+      ? String(req.body.bg_name).trim().slice(0, 180)
+      : row.bg_name || '__default__';
+  const at = nowIso();
+  let bgPath = row.bg_path;
+  if (bgName === '__default__') {
+    unlinkAppearanceFile(bgPath);
+    bgPath = null;
+  }
+  db.prepare(
+    `update user_appearance set bg_name = ?, bg_path = ?, updated_at = ? where user_id = ?`
+  ).run(bgName, bgPath, at, req.user.id);
+  res.json(publicAppearance(getAppearanceRow(req.user.id), req));
+});
+
+app.post('/appearance/background', requireAuth, (req, res) => {
+  appearanceUpload.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err.message || 'upload failed' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'file required' });
+      return;
+    }
+    const row = ensureAppearanceRow(req.user.id);
+    unlinkAppearanceFile(row.bg_path);
+    const bgName =
+      typeof req.body?.bg_name === 'string' && req.body.bg_name.trim()
+        ? String(req.body.bg_name).trim().slice(0, 180)
+        : req.file.originalname || 'background.png';
+    const at = nowIso();
+    db.prepare(
+      `update user_appearance set bg_name = ?, bg_path = ?, updated_at = ? where user_id = ?`
+    ).run(bgName, req.file.filename, at, req.user.id);
+    res.json(publicAppearance(getAppearanceRow(req.user.id), req));
+  });
+});
+
+app.post('/appearance/logo', requireAuth, (req, res) => {
+  appearanceUpload.single('file')(req, res, (err) => {
+    if (err) {
+      res.status(400).json({ error: err.message || 'upload failed' });
+      return;
+    }
+    if (!req.file) {
+      res.status(400).json({ error: 'file required' });
+      return;
+    }
+    const row = ensureAppearanceRow(req.user.id);
+    unlinkAppearanceFile(row.logo_path);
+    const at = nowIso();
+    db.prepare(
+      `update user_appearance set logo_path = ?, updated_at = ? where user_id = ?`
+    ).run(req.file.filename, at, req.user.id);
+    res.json(publicAppearance(getAppearanceRow(req.user.id), req));
+  });
+});
+
+app.delete('/appearance/logo', requireAuth, (req, res) => {
+  const row = ensureAppearanceRow(req.user.id);
+  unlinkAppearanceFile(row.logo_path);
+  const at = nowIso();
+  db.prepare(
+    `update user_appearance set logo_path = null, updated_at = ? where user_id = ?`
+  ).run(at, req.user.id);
+  res.json(publicAppearance(getAppearanceRow(req.user.id), req));
+});
+
 app.get('/stickers', requireAuth, (req, res) => {
   const rows = db
     .prepare('select * from stickers where owner_id = ? order by created_at asc')
@@ -818,6 +956,7 @@ wss.on('connection', (ws, req) => {
 // Serve files after /stickers and /files API routes so listing endpoints are not shadowed.
 app.use('/stickers', express.static(STICKER_DIR, { index: false, redirect: false }));
 app.use('/files', express.static(FILES_DIR, { index: false, redirect: false }));
+app.use('/appearance', express.static(APPEARANCE_DIR, { index: false, redirect: false }));
 
 server.listen(PORT, HOST, () => {
   console.log(`[usagi-chat] listening on http://${HOST}:${PORT}`);

@@ -1910,7 +1910,7 @@ html.is-mobile-web .chat-composer-tools {
 html.is-mobile-web .chat-tool-btn,
 html.is-mobile-web .chat-upload-label {
   font-size: 0.78rem;
-  padding: 6px 8px;
+  padding: 4px 6px;
 }
 
 html.is-mobile-web .chat-ladder-cols {
@@ -1938,11 +1938,6 @@ html.is-mobile-web .chat-input {
 html.is-mobile-web .chat-send-btn {
   min-height: 32px;
   padding: 0 12px;
-}
-
-html.is-mobile-web .chat-tool-btn,
-html.is-mobile-web .chat-upload-label {
-  padding: 4px 6px;
 }
 
 html.is-mobile-web .field-row {

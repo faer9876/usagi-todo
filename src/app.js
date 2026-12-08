@@ -31,6 +31,11 @@ import {
   uploadAppearanceLogoRemote,
 } from './chat/api.js';
 import { bindAppViewport } from './viewport.js';
+import {
+  ensureNotifyPermission,
+  registerNotifyServiceWorker,
+  showWebNotification,
+} from './webNotify.js';
 
 const api = window.usagiTodo;
 const DEFAULT_BG = usagiBgUrl;
@@ -1426,6 +1431,9 @@ async function init() {
   applyStandaloneClass();
   bindAppViewport();
   setupPwaInstallBanner();
+  if (!api) {
+    registerNotifyServiceWorker().catch(() => {});
+  }
   let session = null;
   const chat = initChatUi({
     getSession: () => session,
@@ -1440,11 +1448,16 @@ async function init() {
             body: body || '',
             peer_id: meta?.peer_id || null,
           });
-        } else if (api?.testNotify) {
-          api.testNotify(`${title}${body ? `: ${body}` : ''}`);
-        } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          new Notification(title, { body: body || '' });
+          return;
         }
+        if (api?.testNotify) {
+          api.testNotify(`${title}${body ? `: ${body}` : ''}`);
+          return;
+        }
+        await showWebNotification(title, body || '', {
+          peer_id: meta?.peer_id || null,
+          tag: meta?.peer_id ? `chat-${meta.peer_id}` : 'usagi-chat',
+        });
       } catch {
         /* ignore */
       }
@@ -1473,6 +1486,10 @@ async function init() {
         await chat.bootstrapFromSession();
       } catch (err) {
         console.error('[chat bootstrap]', err);
+      }
+      if (!api) {
+        // iOS/Android PWA: ask once after login so chat/test notify can work
+        ensureNotifyPermission().catch(() => {});
       }
     },
   });
@@ -1649,6 +1666,22 @@ async function init() {
   els.testNotifyBtn.addEventListener('click', async () => {
     if (api?.testNotify) {
       await api.testNotify('뿌릿! 야하~');
+      return;
+    }
+    const perm = await ensureNotifyPermission();
+    if (!perm.ok) {
+      const tip =
+        perm.reason === 'denied'
+          ? '알림이 차단되어 있어요. 설정 → Safari/앱 → 알림을 허용해 주세요.'
+          : perm.reason === 'unsupported'
+            ? '이 브라우저는 알림을 지원하지 않아요. 홈 화면 추가 후 아이콘으로 열어 보세요.'
+            : '알림 권한을 허용해야 테스트할 수 있어요.';
+      alert(tip);
+      return;
+    }
+    const result = await showWebNotification('뿌릿! 야하~', '모바일 알림 테스트');
+    if (!result?.ok) {
+      alert('알림 표시에 실패했어요. 홈 화면 앱으로 다시 열어 보세요.');
     }
   });
 

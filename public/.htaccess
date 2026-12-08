@@ -7,6 +7,12 @@ Options -Indexes
   AddType image/png .png
   AddType image/svg+xml .svg
 </IfModule>
+<Files "sw.js">
+  <IfModule mod_headers.c>
+    Header set Cache-Control "no-cache"
+    Header set Service-Worker-Allowed "/usagi-todo/"
+  </IfModule>
+</Files>
 <IfModule mod_headers.c>
   <FilesMatch "\.js$">
     Header set Content-Type "text/javascript; charset=utf-8"

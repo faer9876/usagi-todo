@@ -1,5 +1,6 @@
 import { initChatUi, requireAppLogin } from './chatUi.js';
 import { bindAppViewport } from '../viewport.js';
+import { registerNotifyServiceWorker, showWebNotification } from '../webNotify.js';
 
 const api = window.usagiTodo;
 
@@ -18,6 +19,9 @@ function applyStandaloneClass() {
 async function boot() {
   applyStandaloneClass();
   bindAppViewport();
+  if (!api) {
+    registerNotifyServiceWorker().catch(() => {});
+  }
   let session = null;
   const params = new URLSearchParams(window.location.search);
   const initialPeerId = params.get('peer') || '';
@@ -26,8 +30,11 @@ async function boot() {
     getSession: () => session,
     externalWindow: false,
     standaloneWindow: true,
-    notify: (title, body, meta = {}) => {
-      if (!document.hidden) return;
+    notify: async (title, body, meta = {}) => {
+      if (!document.hidden && !api) {
+        /* still allow OS banner when backgrounded; skip if focused on mobile */
+        return;
+      }
       try {
         if (api?.showNotify) {
           api.showNotify({
@@ -35,7 +42,13 @@ async function boot() {
             body: body || '',
             peer_id: meta?.peer_id || null,
           });
+          return;
         }
+        await showWebNotification(title, body || '', {
+          peer_id: meta?.peer_id || null,
+          tag: meta?.peer_id ? `chat-${meta.peer_id}` : 'usagi-chat',
+          url: './chat-window.html',
+        });
       } catch {
         /* ignore */
       }

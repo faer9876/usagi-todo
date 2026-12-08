@@ -1,0 +1,29 @@
+Options -Indexes
+<IfModule mod_mime.c>
+  AddType text/javascript .js
+  AddType application/javascript .js
+  AddType text/css .css
+  AddType application/manifest+json .webmanifest
+  AddType image/png .png
+  AddType image/svg+xml .svg
+</IfModule>
+<IfModule mod_headers.c>
+  <FilesMatch "\.js$">
+    Header set Content-Type "text/javascript; charset=utf-8"
+  </FilesMatch>
+  <FilesMatch "\.css$">
+    Header set Content-Type "text/css; charset=utf-8"
+  </FilesMatch>
+  <FilesMatch "\.webmanifest$">
+    Header set Content-Type "application/manifest+json"
+  </FilesMatch>
+  <FilesMatch "\.(js|css|webmanifest|png|svg|html)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+</IfModule>
+<FilesMatch "\.js$">
+  ForceType text/javascript
+</FilesMatch>
+<FilesMatch "\.css$">
+  ForceType text/css
+</FilesMatch>

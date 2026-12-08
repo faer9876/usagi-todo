@@ -1425,13 +1425,6 @@ body.is-dragging * {
   display: block;
 }
 
-.pwa-install-hint {
-  margin: 0 0 8px;
-  font-size: 0.78rem;
-  color: var(--muted);
-  line-height: 1.35;
-}
-
 @media (max-width: 720px) {
   html,
   body.app-body {

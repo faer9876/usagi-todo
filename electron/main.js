@@ -1070,6 +1070,39 @@ function showReminder(todo) {
   });
 }
 
+const REMIND_CATCHUP_MS = 90 * 1000;
+
+function reminderDueState(remindAtIso, now = Date.now()) {
+  const at = Date.parse(remindAtIso);
+  if (Number.isNaN(at) || at > now) return false;
+  if (now - at > REMIND_CATCHUP_MS) return 'missed';
+  return 'due';
+}
+
+function advanceReminderAfterFire(todo, now) {
+  const repeating = isRepeatEnabled(todo.repeat);
+  if (repeating) {
+    let cursor = todo.remindAt;
+    let guard = 0;
+    let next = null;
+    while (guard < 400) {
+      next = nextRemindAt(cursor, todo.repeat, Date.parse(cursor));
+      guard += 1;
+      if (!next) break;
+      if (Date.parse(next) > now) break;
+      cursor = next;
+    }
+    if (next && Date.parse(next) > now) {
+      todo.remindAt = next;
+      todo.notified = false;
+    } else {
+      todo.notified = true;
+    }
+  } else {
+    todo.notified = true;
+  }
+}
+
 function checkReminders() {
   const store = readStore();
   const now = Date.now();
@@ -1087,37 +1120,17 @@ function checkReminders() {
       continue;
     }
 
-    const at = Date.parse(todo.remindAt);
-    if (Number.isNaN(at)) {
-      continue;
-    }
-    if (at > now) {
+    const due = reminderDueState(todo.remindAt, now);
+    if (!due) {
       continue;
     }
 
-    showReminder(todo);
+    // Past reminders (e.g. Dec 2 added on Dec 8) are marked handled without toast.
+    if (due === 'due') {
+      showReminder(todo);
+    }
     changed = true;
-
-    if (repeating) {
-      let cursor = todo.remindAt;
-      let guard = 0;
-      let next = null;
-      while (guard < 400) {
-        next = nextRemindAt(cursor, todo.repeat, Date.parse(cursor));
-        guard += 1;
-        if (!next) break;
-        if (Date.parse(next) > now) break;
-        cursor = next;
-      }
-      if (next && Date.parse(next) > now) {
-        todo.remindAt = next;
-        todo.notified = false;
-      } else {
-        todo.notified = true;
-      }
-    } else {
-      todo.notified = true;
-    }
+    advanceReminderAfterFire(todo, now);
   }
 
   if (changed) {

@@ -13,6 +13,7 @@ import {
   compareTodos,
   ensureTodoOrders,
   formatPeriodLabel,
+  isActiveOnDate,
   normalizeDateKey,
   reindexByCategory,
   sortRank,
@@ -52,7 +53,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.37';
+const APP_VERSION = '1.6.38';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -581,15 +582,34 @@ async function loadTodos() {
 function filteredTodos() {
   switch (filter) {
     case 'all':
-    case 'active':
+      // 완료 제외 모든 일정
       return todos.filter((t) => !t.done);
+    case 'active':
+      // 기간에 오늘이 포함되는 미완료 일정
+      return todos.filter((t) => !t.done && isActiveOnDate(t));
     case 'done':
       return todos.filter((t) => t.done);
     case 'important':
-      return todos.filter((t) => t.important);
+      return todos.filter((t) => t.important && !t.done);
     default:
       return todos.slice();
   }
+}
+
+/** due | missed | false — past reminders older than grace are missed (no notify). */
+const REMIND_CATCHUP_MS = 90 * 1000;
+
+function reminderDueState(remindAtIso, now = Date.now()) {
+  const at = Date.parse(remindAtIso);
+  if (Number.isNaN(at) || at > now) return false;
+  if (now - at > REMIND_CATCHUP_MS) return 'missed';
+  return 'due';
+}
+
+function initialNotifiedFlag(remindAt, repeat) {
+  if (!remindAt) return false;
+  if (isRepeatEnabled(repeat)) return false;
+  return reminderDueState(remindAt) !== false;
 }
 
 function render() {
@@ -705,7 +725,7 @@ async function addTodo(event) {
     endDate: period.endDate,
     remindAt,
     repeat,
-    notified: false,
+    notified: initialNotifiedFlag(remindAt, repeat),
     order: nextOrderValue(),
     createdAt: Date.now(),
   };
@@ -774,7 +794,7 @@ async function saveEdit(event) {
   nextRemind = ensureFutureRemindAt(nextRemind, repeat);
 
   if (nextRemind !== todo.remindAt || JSON.stringify(normalizeRepeat(todo.repeat)) !== JSON.stringify(repeat)) {
-    todo.notified = false;
+    todo.notified = initialNotifiedFlag(nextRemind, repeat);
   }
 
   const prevRank = sortRank(todo);
@@ -1424,6 +1444,30 @@ async function initFooterSettings() {
   });
 }
 
+function advanceReminderAfterFire(todo, now) {
+  const repeating = isRepeatEnabled(todo.repeat);
+  if (repeating) {
+    let cursor = todo.remindAt;
+    let guard = 0;
+    let next = null;
+    while (guard < 400) {
+      next = nextRemindAt(cursor, todo.repeat, Date.parse(cursor));
+      guard += 1;
+      if (!next) break;
+      if (Date.parse(next) > now) break;
+      cursor = next;
+    }
+    if (next && Date.parse(next) > now) {
+      todo.remindAt = next;
+      todo.notified = false;
+    } else {
+      todo.notified = true;
+    }
+  } else {
+    todo.notified = true;
+  }
+}
+
 async function checkWebReminders() {
   if (api) return;
   const now = Date.now();
@@ -1433,33 +1477,17 @@ async function checkWebReminders() {
     todo.repeat = normalizeRepeat(todo.repeat);
     const repeating = isRepeatEnabled(todo.repeat);
     if (!repeating && todo.notified) continue;
-    const at = Date.parse(todo.remindAt);
-    if (Number.isNaN(at) || at > now) continue;
+    const due = reminderDueState(todo.remindAt, now);
+    if (!due) continue;
 
-    await showWebNotification('Usagi Todo', todo.title || '일정 알림', {
-      tag: `todo-${todo.id}`,
-    });
-    changed = true;
-    if (repeating) {
-      let cursor = todo.remindAt;
-      let guard = 0;
-      let next = null;
-      while (guard < 400) {
-        next = nextRemindAt(cursor, todo.repeat, Date.parse(cursor));
-        guard += 1;
-        if (!next) break;
-        if (Date.parse(next) > now) break;
-        cursor = next;
-      }
-      if (next && Date.parse(next) > now) {
-        todo.remindAt = next;
-        todo.notified = false;
-      } else {
-        todo.notified = true;
-      }
-    } else {
-      todo.notified = true;
+    if (due === 'due') {
+      await showWebNotification('Usagi Todo', todo.title || '일정 알림', {
+        tag: `todo-${todo.id}`,
+      });
     }
+    // missed: mark handled without notifying (past schedule added later, etc.)
+    changed = true;
+    advanceReminderAfterFire(todo, now);
   }
   if (changed) {
     await persist();
@@ -1469,10 +1497,14 @@ async function checkWebReminders() {
 
 function startWebReminderLoop() {
   if (api) return;
+  ensureNotifyPermission().catch(() => {});
   checkWebReminders().catch(() => {});
   setInterval(() => {
     checkWebReminders().catch(() => {});
   }, 30 * 1000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) checkWebReminders().catch(() => {});
+  });
 }
 
 function adaptMobileChrome() {

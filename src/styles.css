@@ -1228,15 +1228,15 @@ body.is-dragging * {
 
 .chat-wheel-label {
   position: absolute;
-  transform: translate(-50%, -50%);
-  font-size: 0.72rem;
+  font-size: 0.78rem;
   font-weight: 700;
   color: #3a2f28;
-  max-width: 72px;
+  max-width: 4.5rem;
   text-align: center;
   line-height: 1.15;
   word-break: keep-all;
   text-shadow: 0 0 3px #fff8e4, 0 0 6px #fff8e4;
+  pointer-events: none;
 }
 
 .chat-rich-result {
@@ -1296,14 +1296,9 @@ body.is-dragging * {
 
 .chat-game-row {
   display: grid;
-  grid-template-columns: 1fr auto auto;
+  grid-template-columns: 1fr auto;
   gap: 6px;
   align-items: center;
-}
-
-.chat-game-row .chat-weight {
-  width: 72px;
-  text-align: center;
 }
 
 .chat-ladder-cols {

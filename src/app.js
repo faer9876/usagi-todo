@@ -1183,7 +1183,18 @@ async function initUpdateCheck() {
   }
 }
 
+function applyStandaloneClass() {
+  const standalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+  document.documentElement.classList.toggle('app-standalone', standalone || !api);
+  document.body?.classList.toggle('app-standalone', standalone || !api);
+  document.documentElement.classList.toggle('is-mobile-web', !api);
+  document.body?.classList.toggle('is-mobile-web', !api);
+}
+
 async function init() {
+  applyStandaloneClass();
   let session = null;
   const chat = initChatUi({
     getSession: () => session,

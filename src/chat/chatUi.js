@@ -615,12 +615,13 @@ export function initChatUi({
       bridge.openChatWindow({}).catch?.(() => {});
       return;
     }
-    if (hostOnly && !els.panel) {
+    // PWA / browser: main page has no chat panel — open dedicated chat page.
+    if (!els.panel) {
       window.location.assign('./chat-window.html');
       return;
     }
     panelOpen = true;
-    els.panel?.classList.add('open');
+    els.panel.classList.add('open');
     if (!peer) showUsers();
     refreshUsers().catch(() => {});
   }
@@ -795,7 +796,7 @@ export function initChatUi({
       bridge.openChatWindow({ peer_id: peerId || null }).catch?.(() => {});
       return;
     }
-    if (hostOnly && !els.panel) {
+    if (!els.panel) {
       const q = peerId ? `?peer=${encodeURIComponent(peerId)}` : '';
       window.location.assign(`./chat-window.html${q}`);
       return;

@@ -2,7 +2,20 @@ import { initChatUi, requireAppLogin } from './chatUi.js';
 
 const api = window.usagiTodo;
 
+function applyStandaloneClass() {
+  const standalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true;
+  document.documentElement.classList.add('app-standalone', 'is-mobile-web');
+  document.body?.classList.add('app-standalone', 'is-mobile-web');
+  if (standalone) {
+    document.documentElement.classList.add('is-pwa');
+    document.body?.classList.add('is-pwa');
+  }
+}
+
 async function boot() {
+  applyStandaloneClass();
   let session = null;
   const params = new URLSearchParams(window.location.search);
   const initialPeerId = params.get('peer') || '';

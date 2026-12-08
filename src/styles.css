@@ -1653,6 +1653,17 @@ html.is-mobile-web body.chat-window-body {
   max-width: 100vw;
   height: var(--app-height, 100dvh);
   max-height: var(--app-height, 100dvh);
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html.is-mobile-web input,
+html.is-mobile-web textarea,
+html.is-mobile-web [contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
   touch-action: manipulation;
 }
 
@@ -1661,15 +1672,18 @@ html.is-mobile-web .app-shell {
   max-height: 100%;
   width: 100%;
   max-width: 100vw;
-  padding: 10px 10px 8px;
+  padding: 10px 16px 6px;
   gap: 6px;
   overflow: hidden;
   box-sizing: border-box;
+  touch-action: none;
 }
 
 html.is-mobile-web.is-pwa .app-shell {
   padding-top: calc(10px + env(safe-area-inset-top, 0px));
-  padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px));
 }
 
 /* Keep profile/background aspect ratio identical to PC (no stretch) */
@@ -1687,9 +1701,14 @@ html.is-mobile-web .bg-image {
   left: 50%;
   object-fit: cover;
   object-position: center;
-  opacity: 0.38;
+  opacity: 0.28;
+  filter: none;
   animation: none;
   transform: translate(-50%, -50%);
+}
+
+html.is-mobile-web .bg-layer {
+  background: linear-gradient(180deg, #fffbeb 0%, #fff6d6 100%);
 }
 
 html.is-mobile-web .bg-option img {
@@ -1698,7 +1717,7 @@ html.is-mobile-web .bg-option img {
 }
 
 html.is-mobile-web .footer {
-  min-height: 28px;
+  min-height: 24px;
 }
 
 html.is-mobile-web .settings-field input[type='text'] {
@@ -1711,18 +1730,30 @@ html.is-mobile-web .header {
   align-items: stretch;
   gap: 8px;
   flex-shrink: 0;
+  background: rgba(255, 251, 235, 0.97);
+  border-radius: 14px;
+  padding: 8px 4px 8px 8px;
 }
 
 html.is-mobile-web .header-actions {
   display: flex;
   width: 100%;
   gap: 6px;
+  padding-right: 2px;
+  box-sizing: border-box;
 }
 
 html.is-mobile-web .header-actions .ghost-btn,
 html.is-mobile-web .header-actions .primary-btn {
   flex: 1;
   min-height: 40px;
+}
+
+html.is-mobile-web .filters,
+html.is-mobile-web .list-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: #fffef6;
 }
 
 html.is-mobile-web .filters {
@@ -1734,6 +1765,22 @@ html.is-mobile-web .list-panel {
   overflow: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+html.is-mobile-web .dialog {
+  width: min(94vw, 400px);
+  max-width: calc(100vw - 28px);
+  margin: auto;
+}
+
+html.is-mobile-web .dialog-body {
+  padding: 18px 18px 16px;
+}
+
+html.is-mobile-web .dialog-actions {
+  padding-right: 2px;
+  gap: 10px;
 }
 
 html.is-mobile-web .todo-item {
@@ -1747,17 +1794,22 @@ html.is-mobile-web .chat-panel-window {
   width: 100%;
   max-width: 100vw;
   border-radius: 0;
+  overflow: hidden;
+  touch-action: none;
+  background: #fffef6;
 }
 
 html.is-mobile-web .chat-panel-header,
 html.is-mobile-web .chat-peer-bar,
 html.is-mobile-web .chat-compose-dock {
   flex-shrink: 0;
+  background: #fffef6;
 }
 
 html.is-mobile-web .chat-compose-dock {
-  margin-bottom: 0;
-  padding-bottom: 0;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
 }
 
 html.is-mobile-web .chat-users-view:not(.hidden),
@@ -1781,16 +1833,24 @@ html.is-mobile-web .chat-messages,
 html.is-mobile-web .chat-user-list {
   min-height: 0;
   flex: 1;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
+  touch-action: pan-y;
+  background: #fff;
 }
 
 html.is-mobile-web .chat-panel-header {
-  padding-top: 10px;
+  padding: 10px 14px 8px;
+  background: #fffef6;
 }
 
 html.is-mobile-web.is-pwa .chat-panel-header {
   padding-top: calc(10px + env(safe-area-inset-top, 0px));
+}
+
+html.is-mobile-web .chat-peer-bar {
+  padding: 8px 14px;
 }
 
 html.is-mobile-web .chat-composer-tools {
@@ -1809,15 +1869,18 @@ html.is-mobile-web .chat-ladder-cols {
 }
 
 html.is-mobile-web .chat-composer {
-  padding-bottom: 10px;
+  padding: 8px 12px 6px;
+  gap: 6px;
 }
 
 html.is-mobile-web.is-pwa .chat-composer {
-  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
 }
 
 html.is-mobile-web .chat-input {
-  min-height: 56px;
+  min-height: 44px;
+  max-height: 120px;
+  font-size: 16px;
 }
 
 html.is-mobile-web .field-row {

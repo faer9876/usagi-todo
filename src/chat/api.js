@@ -212,6 +212,13 @@ export async function markRead(peerId) {
   });
 }
 
+export async function votePoll(messageId, optionIndex) {
+  return request(`/messages/${encodeURIComponent(messageId)}/vote`, {
+    method: 'POST',
+    body: JSON.stringify({ option_index: optionIndex }),
+  });
+}
+
 export async function fetchTodosRemote() {
   return request('/todos');
 }

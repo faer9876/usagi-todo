@@ -87,6 +87,8 @@
                     파일
                     <input type="file" id="chatFileInput" hidden />
                   </label>
+                  <button type="button" class="chat-tool-btn" id="chatGameBtn">게임</button>
+                  <button type="button" class="chat-tool-btn" id="chatVoteBtn">투표</button>
                   <input type="file" id="chatStickerUpload" accept="image/png,image/jpeg,image/gif,image/webp" hidden />
                 </div>
                 <button type="submit" class="primary-btn chat-send-btn">전송</button>
@@ -94,6 +96,58 @@
             </form>
           </div>
         </div>
+
+        <dialog id="chatGameDialog" class="dialog">
+          <div class="dialog-body chat-game-dialog">
+            <h2>게임</h2>
+            <div class="chat-game-tabs">
+              <button type="button" class="ghost-btn is-active" data-game-tab="roulette">룰렛</button>
+              <button type="button" class="ghost-btn" data-game-tab="ladder">사다리</button>
+            </div>
+            <div id="chatRoulettePanel" class="chat-game-panel">
+              <p class="hint">최대 10개 · 비율(가중치) 설정 가능</p>
+              <div id="chatRouletteRows" class="chat-game-rows"></div>
+              <button type="button" class="ghost-btn" id="chatRouletteAdd">항목 추가</button>
+            </div>
+            <div id="chatLadderPanel" class="chat-game-panel" hidden>
+              <p class="hint">최대 10명 · 위(참가자) / 아래(결과)</p>
+              <div class="chat-ladder-cols">
+                <div>
+                  <span class="field-label">참가자</span>
+                  <div id="chatLadderEntries" class="chat-game-rows"></div>
+                </div>
+                <div>
+                  <span class="field-label">결과</span>
+                  <div id="chatLadderExits" class="chat-game-rows"></div>
+                </div>
+              </div>
+              <button type="button" class="ghost-btn" id="chatLadderAdd">행 추가</button>
+            </div>
+            <p class="chat-error" id="chatGameError"></p>
+            <div class="dialog-actions">
+              <button type="button" class="ghost-btn" id="chatGameCancel">취소</button>
+              <button type="button" class="primary-btn" id="chatGameRun">실행·전송</button>
+            </div>
+          </div>
+        </dialog>
+
+        <dialog id="chatVoteDialog" class="dialog">
+          <form id="chatVoteForm" class="dialog-body">
+            <h2>투표</h2>
+            <label class="field">
+              <span class="field-label">질문</span>
+              <input type="text" id="chatVoteQuestion" class="input" maxlength="80" required />
+            </label>
+            <p class="hint">선택지 2~5개</p>
+            <div id="chatVoteOptions" class="chat-game-rows"></div>
+            <button type="button" class="ghost-btn" id="chatVoteAdd">선택지 추가</button>
+            <p class="chat-error" id="chatVoteError"></p>
+            <div class="dialog-actions">
+              <button type="button" class="ghost-btn" id="chatVoteCancel">취소</button>
+              <button type="submit" class="primary-btn">투표 만들기</button>
+            </div>
+          </form>
+        </dialog>
 
         <dialog id="chatAddUserDialog" class="dialog">
           <form id="chatAddUserForm" class="dialog-body">

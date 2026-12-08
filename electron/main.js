@@ -519,9 +519,10 @@ function getAccountPrefsPath(accountId = resolveAccountId()) {
 
 function normalizeAccountPrefs(raw) {
   const parsed = raw && typeof raw === 'object' ? raw : {};
+  // Allow empty banner text (user cleared it). Only fall back when missing.
   const footerText =
-    typeof parsed.footerText === 'string' && parsed.footerText.trim()
-      ? parsed.footerText.trim()
+    typeof parsed.footerText === 'string'
+      ? String(parsed.footerText).trim()
       : DEFAULT_FOOTER_TEXT;
   return {
     footerText,

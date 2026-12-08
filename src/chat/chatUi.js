@@ -7,6 +7,7 @@ import {
   listUsers,
   sendMessage,
   markRead,
+  votePoll,
   listStickers,
   deleteSticker,
   uploadSticker,
@@ -16,6 +17,12 @@ import {
   logout as apiLogout,
 } from './api.js';
 import { getChatBaseUrl } from './config.js';
+import {
+  buildRouletteResult,
+  buildLadderResult,
+  buildPollPayload,
+  parseGamePayload,
+} from './games.js';
 
 function uid() {
   if (crypto?.randomUUID) return crypto.randomUUID();
@@ -84,7 +91,29 @@ export function initChatUi({
     imageInput: document.getElementById('chatImageInput'),
     fileInput: document.getElementById('chatFileInput'),
     unreadBadge: document.getElementById('chatUnreadBadge'),
+    gameBtn: document.getElementById('chatGameBtn'),
+    voteBtn: document.getElementById('chatVoteBtn'),
+    gameDialog: document.getElementById('chatGameDialog'),
+    gameError: document.getElementById('chatGameError'),
+    gameCancel: document.getElementById('chatGameCancel'),
+    gameRun: document.getElementById('chatGameRun'),
+    roulettePanel: document.getElementById('chatRoulettePanel'),
+    ladderPanel: document.getElementById('chatLadderPanel'),
+    rouletteRows: document.getElementById('chatRouletteRows'),
+    rouletteAdd: document.getElementById('chatRouletteAdd'),
+    ladderEntries: document.getElementById('chatLadderEntries'),
+    ladderExits: document.getElementById('chatLadderExits'),
+    ladderAdd: document.getElementById('chatLadderAdd'),
+    voteDialog: document.getElementById('chatVoteDialog'),
+    voteForm: document.getElementById('chatVoteForm'),
+    voteQuestion: document.getElementById('chatVoteQuestion'),
+    voteOptions: document.getElementById('chatVoteOptions'),
+    voteAdd: document.getElementById('chatVoteAdd'),
+    voteCancel: document.getElementById('chatVoteCancel'),
+    voteError: document.getElementById('chatVoteError'),
   };
+
+  let gameTab = 'roulette';
 
   let me = null;
   let users = [];
@@ -154,6 +183,9 @@ export function initChatUi({
     if (msg.kind === 'file') return '파일';
     if (msg.kind === 'sticker') return '스티커';
     if (msg.kind === 'voice') return '음성';
+    if (msg.kind === 'roulette') return '룰렛';
+    if (msg.kind === 'ladder') return '사다리타기';
+    if (msg.kind === 'poll') return '투표';
     return msg.kind || '메시지';
   }
 
@@ -274,6 +306,149 @@ export function initChatUi({
     });
   }
 
+  function renderRouletteCard(payload) {
+    const wrap = document.createElement('div');
+    wrap.className = 'chat-rich chat-roulette';
+    const title = document.createElement('strong');
+    title.textContent = '룰렛';
+    wrap.appendChild(title);
+    const list = document.createElement('ul');
+    list.className = 'chat-rich-list';
+    (payload.items || []).forEach((it, idx) => {
+      const li = document.createElement('li');
+      li.textContent = `${it.label} (비율 ${it.weight})`;
+      if (idx === payload.winnerIndex) li.classList.add('is-winner');
+      list.appendChild(li);
+    });
+    wrap.appendChild(list);
+    const result = document.createElement('p');
+    result.className = 'chat-rich-result';
+    const win = payload.items?.[payload.winnerIndex];
+    result.textContent = win ? `결과: ${win.label}` : '결과 없음';
+    wrap.appendChild(result);
+    return wrap;
+  }
+
+  function renderLadderCard(payload) {
+    const wrap = document.createElement('div');
+    wrap.className = 'chat-rich chat-ladder';
+    const title = document.createElement('strong');
+    title.textContent = '사다리타기';
+    wrap.appendChild(title);
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'chat-ladder-canvas';
+    const n = payload.entries?.length || 0;
+    const rows = payload.rows || 8;
+    const width = Math.max(220, n * 56);
+    const height = Math.max(180, rows * 22 + 56);
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (ctx && n > 1) {
+      const padX = 28;
+      const padY = 28;
+      const gapX = (width - padX * 2) / Math.max(1, n - 1);
+      const gapY = (height - padY * 2) / Math.max(1, rows);
+      ctx.strokeStyle = '#8a7355';
+      ctx.lineWidth = 2;
+      ctx.font = '12px Pretendard, sans-serif';
+      ctx.fillStyle = '#3a2f28';
+      ctx.textAlign = 'center';
+      for (let i = 0; i < n; i += 1) {
+        const x = padX + i * gapX;
+        ctx.beginPath();
+        ctx.moveTo(x, padY);
+        ctx.lineTo(x, height - padY);
+        ctx.stroke();
+        ctx.fillText(payload.entries[i] || '', x, 14);
+        ctx.fillText(payload.exits[i] || '', x, height - 8);
+      }
+      for (let r = 0; r < rows; r += 1) {
+        const y = padY + (r + 0.5) * gapY;
+        for (let g = 0; g < n - 1; g += 1) {
+          if (!payload.bridges?.[r]?.[g]) continue;
+          const x1 = padX + g * gapX;
+          const x2 = padX + (g + 1) * gapX;
+          ctx.beginPath();
+          ctx.moveTo(x1, y);
+          ctx.lineTo(x2, y);
+          ctx.stroke();
+        }
+      }
+    }
+    wrap.appendChild(canvas);
+
+    const list = document.createElement('ul');
+    list.className = 'chat-rich-list';
+    (payload.entries || []).forEach((name, idx) => {
+      const to = payload.mapping?.[idx];
+      const li = document.createElement('li');
+      li.textContent = `${name} → ${payload.exits?.[to] ?? '?'}`;
+      list.appendChild(li);
+    });
+    wrap.appendChild(list);
+    return wrap;
+  }
+
+  function renderPollCard(msg, payload) {
+    const wrap = document.createElement('div');
+    wrap.className = 'chat-rich chat-poll';
+    wrap.dataset.pollId = msg.id;
+    const title = document.createElement('strong');
+    title.textContent = payload.question || '투표';
+    wrap.appendChild(title);
+    const poll = msg.poll || { counts: {}, total: 0, my_option: null };
+    const total = Number(poll.total) || 0;
+    (payload.options || []).forEach((opt, idx) => {
+      const count = Number(poll.counts?.[String(idx)] || 0);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chat-poll-option';
+      if (poll.my_option === idx) btn.classList.add('is-mine');
+      const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+      btn.innerHTML = `<span>${opt}</span><span>${count}표 · ${pct}%</span>`;
+      btn.addEventListener('click', async () => {
+        try {
+          const data = await votePoll(msg.id, idx);
+          if (data?.message) replaceRichMessage(data.message);
+        } catch (err) {
+          alert(err?.message || '투표 실패');
+        }
+      });
+      wrap.appendChild(btn);
+    });
+    const foot = document.createElement('p');
+    foot.className = 'hint';
+    foot.textContent = `총 ${total}표`;
+    wrap.appendChild(foot);
+    return wrap;
+  }
+
+  function renderRichMessage(msg) {
+    const payload = parseGamePayload(msg.body) || {};
+    if (msg.kind === 'roulette' || payload.type === 'roulette') {
+      return renderRouletteCard(payload);
+    }
+    if (msg.kind === 'ladder' || payload.type === 'ladder') {
+      return renderLadderCard(payload);
+    }
+    return renderPollCard(msg, payload);
+  }
+
+  function replaceRichMessage(msg) {
+    if (!els.messages || !msg?.id) return;
+    const li = els.messages.querySelector(`[data-id="${msg.id}"]`);
+    if (!li) {
+      appendMessage(msg, msg.sender_id === sessionMe()?.id);
+      return;
+    }
+    const rich = li.querySelector('.chat-rich');
+    const next = renderRichMessage(msg);
+    if (rich) rich.replaceWith(next);
+    else li.insertBefore(next, li.firstChild);
+  }
+
   function appendMessage(msg, mine) {
     if (!els.messages || !msg) return;
     if (els.messages.querySelector(`[data-id="${msg.id}"]`)) return;
@@ -310,6 +485,9 @@ export function initChatUi({
         a.textContent = `${msg.file.name || '파일'} (${formatSize(msg.file.size_bytes)})`;
         li.appendChild(a);
       }
+    } else if (msg.kind === 'roulette' || msg.kind === 'ladder' || msg.kind === 'poll') {
+      li.classList.add('is-rich');
+      li.appendChild(renderRichMessage(msg));
     } else {
       li.appendChild(document.createTextNode(msg.body || ''));
     }
@@ -546,6 +724,9 @@ export function initChatUi({
       if (event === 'message.new' && payload?.message) {
         handleIncomingMessage(payload.message);
       }
+      if (event === 'poll.updated' && payload?.message) {
+        replaceRichMessage(payload.message);
+      }
       if (event === 'read.updated' && payload?.reader_id) {
         clearOutgoingUnreadForReader(payload.reader_id);
       }
@@ -779,6 +960,174 @@ export function initChatUi({
     const file = els.fileInput.files?.[0];
     await sendPickedFile(file, 'file');
     els.fileInput.value = '';
+  });
+
+  function setGameTab(tab) {
+    gameTab = tab === 'ladder' ? 'ladder' : 'roulette';
+    document.querySelectorAll('[data-game-tab]').forEach((btn) => {
+      btn.classList.toggle('is-active', btn.getAttribute('data-game-tab') === gameTab);
+    });
+    if (els.roulettePanel) els.roulettePanel.hidden = gameTab !== 'roulette';
+    if (els.ladderPanel) els.ladderPanel.hidden = gameTab !== 'ladder';
+  }
+
+  function makeTextRow(placeholder, extraHtml = '') {
+    const row = document.createElement('div');
+    row.className = 'chat-game-row';
+    row.innerHTML = `<input type="text" class="input" maxlength="40" placeholder="${placeholder}" />${extraHtml}<button type="button" class="ghost-btn chat-game-del">삭제</button>`;
+    row.querySelector('.chat-game-del')?.addEventListener('click', () => row.remove());
+    return row;
+  }
+
+  function ensureRouletteRows(min = 2) {
+    if (!els.rouletteRows) return;
+    while (els.rouletteRows.children.length < min) {
+      const row = makeTextRow('항목', '<input type="number" class="input chat-weight" min="1" max="100" value="1" title="비율" />');
+      els.rouletteRows.appendChild(row);
+    }
+  }
+
+  function ensureLadderRows(min = 2) {
+    if (!els.ladderEntries || !els.ladderExits) return;
+    while (els.ladderEntries.children.length < min) {
+      els.ladderEntries.appendChild(makeTextRow('참가자'));
+    }
+    while (els.ladderExits.children.length < min) {
+      els.ladderExits.appendChild(makeTextRow('결과'));
+    }
+  }
+
+  function ensureVoteOptions(min = 2) {
+    if (!els.voteOptions) return;
+    while (els.voteOptions.children.length < min) {
+      els.voteOptions.appendChild(makeTextRow('선택지'));
+    }
+  }
+
+  function syncLadderPairCount() {
+    if (!els.ladderEntries || !els.ladderExits) return;
+    while (els.ladderExits.children.length < els.ladderEntries.children.length) {
+      els.ladderExits.appendChild(makeTextRow('결과'));
+    }
+    while (els.ladderExits.children.length > els.ladderEntries.children.length) {
+      els.ladderExits.lastElementChild?.remove();
+    }
+  }
+
+  document.querySelectorAll('[data-game-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => setGameTab(btn.getAttribute('data-game-tab')));
+  });
+
+  els.gameBtn?.addEventListener('click', () => {
+    if (!peer) {
+      alert('상대를 먼저 선택해 주세요.');
+      return;
+    }
+    if (els.gameError) els.gameError.textContent = '';
+    if (els.rouletteRows) els.rouletteRows.innerHTML = '';
+    if (els.ladderEntries) els.ladderEntries.innerHTML = '';
+    if (els.ladderExits) els.ladderExits.innerHTML = '';
+    ensureRouletteRows(2);
+    ensureLadderRows(2);
+    setGameTab('roulette');
+    els.gameDialog?.showModal();
+  });
+
+  els.rouletteAdd?.addEventListener('click', () => {
+    if ((els.rouletteRows?.children.length || 0) >= 10) return;
+    const row = makeTextRow('항목', '<input type="number" class="input chat-weight" min="1" max="100" value="1" title="비율" />');
+    els.rouletteRows.appendChild(row);
+  });
+
+  els.ladderAdd?.addEventListener('click', () => {
+    if ((els.ladderEntries?.children.length || 0) >= 10) return;
+    els.ladderEntries.appendChild(makeTextRow('참가자'));
+    syncLadderPairCount();
+  });
+
+  els.gameCancel?.addEventListener('click', () => els.gameDialog?.close());
+
+  els.gameRun?.addEventListener('click', async () => {
+    if (!peer) return;
+    if (els.gameError) els.gameError.textContent = '';
+    try {
+      let payload;
+      let kind;
+      if (gameTab === 'ladder') {
+        syncLadderPairCount();
+        const entries = [...(els.ladderEntries?.querySelectorAll('input[type="text"]') || [])].map(
+          (el) => el.value
+        );
+        const exits = [...(els.ladderExits?.querySelectorAll('input[type="text"]') || [])].map(
+          (el) => el.value
+        );
+        payload = buildLadderResult(entries, exits);
+        kind = 'ladder';
+      } else {
+        const items = [...(els.rouletteRows?.children || [])].map((row) => {
+          const label = row.querySelector('input[type="text"]')?.value || '';
+          const weight = row.querySelector('input.chat-weight')?.value || '1';
+          return { label, weight };
+        });
+        payload = buildRouletteResult(items);
+        kind = 'roulette';
+      }
+      const { message } = await sendMessage({
+        peer_id: peer.id,
+        kind,
+        body: JSON.stringify(payload),
+        client_msg_id: uid(),
+      });
+      appendMessage(message, true);
+      if (message.created_at) lastCreated = message.created_at;
+      els.gameDialog?.close();
+    } catch (err) {
+      if (els.gameError) els.gameError.textContent = err?.message || '실행 실패';
+      else alert(err?.message || '실행 실패');
+    }
+  });
+
+  els.voteBtn?.addEventListener('click', () => {
+    if (!peer) {
+      alert('상대를 먼저 선택해 주세요.');
+      return;
+    }
+    if (els.voteError) els.voteError.textContent = '';
+    if (els.voteQuestion) els.voteQuestion.value = '';
+    if (els.voteOptions) els.voteOptions.innerHTML = '';
+    ensureVoteOptions(2);
+    els.voteDialog?.showModal();
+  });
+
+  els.voteAdd?.addEventListener('click', () => {
+    if ((els.voteOptions?.children.length || 0) >= 5) return;
+    els.voteOptions.appendChild(makeTextRow('선택지'));
+  });
+
+  els.voteCancel?.addEventListener('click', () => els.voteDialog?.close());
+
+  els.voteForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!peer) return;
+    if (els.voteError) els.voteError.textContent = '';
+    try {
+      const options = [...(els.voteOptions?.querySelectorAll('input[type="text"]') || [])].map(
+        (el) => el.value
+      );
+      const payload = buildPollPayload(els.voteQuestion?.value || '', options);
+      const { message } = await sendMessage({
+        peer_id: peer.id,
+        kind: 'poll',
+        body: JSON.stringify(payload),
+        client_msg_id: uid(),
+      });
+      appendMessage(message, true);
+      if (message.created_at) lastCreated = message.created_at;
+      els.voteDialog?.close();
+    } catch (err) {
+      if (els.voteError) els.voteError.textContent = err?.message || '투표 생성 실패';
+      else alert(err?.message || '투표 생성 실패');
+    }
   });
 
   els.addUserBtn?.addEventListener('click', () => {

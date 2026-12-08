@@ -94,6 +94,13 @@ db.exec(`
     logo_path text,
     updated_at text not null
   );
+  create table if not exists poll_votes (
+    message_id text not null references messages(id) on delete cascade,
+    user_id text not null references profiles(id) on delete cascade,
+    option_index integer not null,
+    created_at text not null,
+    primary key (message_id, user_id)
+  );
 `);
 
 function ensureColumn(table, column, ddl) {
@@ -352,6 +359,32 @@ function publicAppearance(row, req) {
   };
 }
 
+function pollPayload(messageId, viewerId) {
+  const countsRows = db
+    .prepare(
+      `select option_index as idx, count(*) as c
+       from poll_votes where message_id = ?
+       group by option_index`
+    )
+    .all(messageId);
+  const counts = {};
+  let total = 0;
+  for (const row of countsRows) {
+    counts[String(row.idx)] = row.c;
+    total += row.c;
+  }
+  const mine = viewerId
+    ? db
+        .prepare('select option_index from poll_votes where message_id = ? and user_id = ?')
+        .get(messageId, viewerId)
+    : null;
+  return {
+    counts,
+    total,
+    my_option: mine ? mine.option_index : null,
+  };
+}
+
 function publicMessage(row, req) {
   let sticker = null;
   if (row.sticker_id) {
@@ -363,7 +396,7 @@ function publicMessage(row, req) {
     const f = db.prepare('select * from files where id = ?').get(row.file_id);
     if (f) file = publicFile(f, req);
   }
-  return {
+  const out = {
     id: row.id,
     sender_id: row.sender_id,
     recipient_id: row.recipient_id || null,
@@ -377,6 +410,10 @@ function publicMessage(row, req) {
     created_at: row.created_at,
     read_at: row.read_at,
   };
+  if (row.kind === 'poll') {
+    out.poll = pollPayload(row.id, req?.user?.id || null);
+  }
+  return out;
 }
 
 function publicUser(row) {
@@ -602,16 +639,38 @@ app.post('/messages', requireAuth, (req, res) => {
     return;
   }
   const rawKind = String(req.body?.kind || 'text');
-  const allowed = new Set(['text', 'sticker', 'image', 'file', 'voice']);
+  const allowed = new Set([
+    'text',
+    'sticker',
+    'image',
+    'file',
+    'voice',
+    'roulette',
+    'ladder',
+    'poll',
+  ]);
   const kind = allowed.has(rawKind) ? rawKind : 'text';
-  const body = String(req.body?.body || '').slice(0, 2000);
+  const maxBody = kind === 'roulette' || kind === 'ladder' || kind === 'poll' ? 8000 : 2000;
+  const body = String(req.body?.body || '').slice(0, maxBody);
   const clientMsgId = String(req.body?.client_msg_id || uuidv4());
   const stickerId = req.body?.sticker_id ? String(req.body.sticker_id) : null;
   const fileId = req.body?.file_id ? String(req.body.file_id) : null;
 
-  if (kind === 'text' && !body.trim()) {
+  if ((kind === 'text' || kind === 'roulette' || kind === 'ladder' || kind === 'poll') && !body.trim()) {
     res.status(400).json({ error: 'empty message' });
     return;
+  }
+  if (kind === 'roulette' || kind === 'ladder' || kind === 'poll') {
+    try {
+      const parsed = JSON.parse(body);
+      if (!parsed || parsed.type !== kind) {
+        res.status(400).json({ error: 'invalid game payload' });
+        return;
+      }
+    } catch {
+      res.status(400).json({ error: 'invalid game payload' });
+      return;
+    }
   }
   if (kind === 'sticker') {
     const sticker = db.prepare('select id from stickers where id = ?').get(stickerId);
@@ -676,6 +735,51 @@ app.post('/messages/read', requireAuth, (req, res) => {
     peerId,
   ]);
   res.json({ ok: true, read_at: at });
+});
+
+app.post('/messages/:id/vote', requireAuth, (req, res) => {
+  const messageId = String(req.params.id || '');
+  const optionIndex = Number(req.body?.option_index);
+  const row = db.prepare('select * from messages where id = ?').get(messageId);
+  if (!row || row.kind !== 'poll') {
+    res.status(404).json({ error: 'poll not found' });
+    return;
+  }
+  const involved =
+    row.sender_id === req.user.id || row.recipient_id === req.user.id;
+  if (!involved) {
+    res.status(403).json({ error: 'forbidden' });
+    return;
+  }
+  let optionCount = 0;
+  try {
+    const parsed = JSON.parse(row.body || '{}');
+    optionCount = Array.isArray(parsed.options) ? parsed.options.length : 0;
+  } catch {
+    optionCount = 0;
+  }
+  if (
+    !Number.isInteger(optionIndex) ||
+    optionIndex < 0 ||
+    optionIndex >= optionCount ||
+    optionCount < 2 ||
+    optionCount > 5
+  ) {
+    res.status(400).json({ error: 'invalid option' });
+    return;
+  }
+  const at = nowIso();
+  db.prepare(
+    `insert into poll_votes (message_id, user_id, option_index, created_at)
+     values (?, ?, ?, ?)
+     on conflict(message_id, user_id) do update set
+       option_index = excluded.option_index,
+       created_at = excluded.created_at`
+  ).run(messageId, req.user.id, optionIndex, at);
+  const message = publicMessage(row, req);
+  const targets = [row.sender_id, row.recipient_id].filter(Boolean);
+  broadcast('poll.updated', { message }, targets);
+  res.json({ message });
 });
 
 app.get('/todos', requireAuth, (req, res) => {

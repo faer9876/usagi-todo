@@ -52,7 +52,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.36';
+const APP_VERSION = '1.6.37';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -1073,9 +1073,7 @@ function applyRemotePrefs(remote) {
     }
   }
   if (typeof remote.footer_text === 'string') {
-    const footerText = remote.footer_text.trim()
-      ? remote.footer_text.trim()
-      : DEFAULT_FOOTER_TEXT;
+    const footerText = normalizeFooterText(remote.footer_text, { allowEmpty: true });
     const footerMarquee = remote.footer_marquee !== false;
     writeScoped(FOOTER_TEXT_KEY, footerText);
     writeScoped(FOOTER_MARQUEE_KEY, footerMarquee ? '1' : '0');
@@ -1138,8 +1136,7 @@ async function syncAppearanceFromRemote() {
       applyRemotePrefs(remote);
     } else {
       // Push local banner/filter to cloud when remote has no banner yet
-      const localFooter =
-        readScoped(FOOTER_TEXT_KEY, DEFAULT_FOOTER_TEXT) || DEFAULT_FOOTER_TEXT;
+      const localFooter = readLocalFooterText();
       const localMarquee = readScoped(FOOTER_MARQUEE_KEY, '1') !== '0';
       const localFilter = readScoped(FILTER_KEY, filter) || filter || 'all';
       try {
@@ -1308,38 +1305,59 @@ function localDateKey(day = new Date()) {
   return `${y}-${m}-${d}`;
 }
 
+function normalizeFooterText(value, { allowEmpty = true } = {}) {
+  if (typeof value !== 'string') return DEFAULT_FOOTER_TEXT;
+  const text = value.trim();
+  if (text) return text;
+  return allowEmpty ? '' : DEFAULT_FOOTER_TEXT;
+}
+
 function applyFooterSettings({ footerText, footerMarquee }) {
-  const text =
-    typeof footerText === 'string' && footerText.trim()
-      ? footerText.trim()
-      : DEFAULT_FOOTER_TEXT;
+  const text = normalizeFooterText(footerText, { allowEmpty: true });
   const marquee = footerMarquee !== false;
 
   if (els.footerTextInput) els.footerTextInput.value = text;
   if (els.footerMarqueeToggle) els.footerMarqueeToggle.checked = marquee;
 
   if (els.appFooter) {
-    els.appFooter.classList.toggle('marquee', marquee);
+    els.appFooter.hidden = !text;
+    els.appFooter.classList.toggle('marquee', Boolean(text) && marquee);
   }
   if (els.footerTrack) {
     const spans = els.footerTrack.querySelectorAll('span');
     spans.forEach((span, index) => {
       span.textContent = text;
-      if (!marquee && index > 0) span.textContent = '';
+      if ((!marquee || !text) && index > 0) span.textContent = '';
     });
+  }
+}
+
+function readLocalFooterText() {
+  try {
+    const key = scopedKey(FOOTER_TEXT_KEY);
+    if (!Object.prototype.hasOwnProperty.call(localStorage, key)) {
+      return DEFAULT_FOOTER_TEXT;
+    }
+    return localStorage.getItem(key) ?? '';
+  } catch {
+    return DEFAULT_FOOTER_TEXT;
   }
 }
 
 async function loadFooterSettings() {
   if (api?.getFooterSettings) {
     try {
-      return await api.getFooterSettings();
+      const remote = await api.getFooterSettings();
+      return {
+        footerText: normalizeFooterText(remote?.footerText, { allowEmpty: true }),
+        footerMarquee: remote?.footerMarquee !== false,
+      };
     } catch {
       /* fall through */
     }
   }
   return {
-    footerText: readScoped(FOOTER_TEXT_KEY, DEFAULT_FOOTER_TEXT) || DEFAULT_FOOTER_TEXT,
+    footerText: readLocalFooterText(),
     footerMarquee: readScoped(FOOTER_MARQUEE_KEY, '1') !== '0',
   };
 }
@@ -1348,14 +1366,16 @@ async function saveFooterSettings(partial) {
   const current = await loadFooterSettings();
   const next = {
     footerText:
-      typeof partial.footerText === 'string' ? partial.footerText : current.footerText,
+      typeof partial.footerText === 'string'
+        ? normalizeFooterText(partial.footerText, { allowEmpty: true })
+        : current.footerText,
     footerMarquee:
       typeof partial.footerMarquee === 'boolean'
         ? partial.footerMarquee
         : current.footerMarquee,
   };
 
-  writeScoped(FOOTER_TEXT_KEY, next.footerText || DEFAULT_FOOTER_TEXT);
+  writeScoped(FOOTER_TEXT_KEY, next.footerText);
   writeScoped(FOOTER_MARQUEE_KEY, next.footerMarquee === false ? '0' : '1');
 
   if (api?.setFooterSettings) {
@@ -1372,7 +1392,7 @@ async function saveFooterSettings(partial) {
   if (getToken()) {
     try {
       const data = await saveAppearanceMetaRemote({
-        footer_text: next.footerText || DEFAULT_FOOTER_TEXT,
+        footer_text: next.footerText,
         footer_marquee: next.footerMarquee !== false,
         filter,
       });

@@ -2,22 +2,24 @@
   "name": "Usagi Todo",
   "short_name": "UsagiTodo",
   "description": "Usagi Todo & Chat",
-  "start_url": "./index.html",
-  "scope": "./",
+  "id": "/usagi-todo/",
+  "start_url": "/usagi-todo/",
+  "scope": "/usagi-todo/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "portrait-primary",
   "background_color": "#fffbeb",
   "theme_color": "#f0c94a",
   "lang": "ko",
   "icons": [
     {
-      "src": "./assets/pwa/icon-192.png",
+      "src": "/usagi-todo/assets/pwa/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "./assets/pwa/icon-512.png",
+      "src": "/usagi-todo/assets/pwa/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any maskable"

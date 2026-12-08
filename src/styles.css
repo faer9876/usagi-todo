@@ -1571,3 +1571,36 @@ html.is-mobile-web .app-login-gate {
     calc(20px + env(safe-area-inset-bottom, 0px));
 }
 
+.pwa-install-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 248, 228, 0.95);
+  flex-shrink: 0;
+}
+
+.pwa-install-banner[hidden] {
+  display: none !important;
+}
+
+.pwa-install-banner p {
+  margin: 0;
+  flex: 1;
+  font-size: 0.8rem;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+.pwa-install-banner .ghost-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 4px 10px;
+}
+
+html.is-pwa .pwa-install-banner {
+  display: none !important;
+}
+

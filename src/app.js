@@ -1183,18 +1183,51 @@ async function initUpdateCheck() {
   }
 }
 
-function applyStandaloneClass() {
-  const standalone =
+function isPwaStandalone() {
+  return (
     window.matchMedia('(display-mode: standalone)').matches ||
-    window.navigator.standalone === true;
-  document.documentElement.classList.toggle('app-standalone', standalone || !api);
-  document.body?.classList.toggle('app-standalone', standalone || !api);
-  document.documentElement.classList.toggle('is-mobile-web', !api);
-  document.body?.classList.toggle('is-mobile-web', !api);
+    window.matchMedia('(display-mode: minimal-ui)').matches ||
+    window.navigator.standalone === true
+  );
+}
+
+function applyStandaloneClass() {
+  const standalone = isPwaStandalone();
+  const mobileWeb = !api;
+  document.documentElement.classList.toggle('app-standalone', standalone || mobileWeb);
+  document.body?.classList.toggle('app-standalone', standalone || mobileWeb);
+  document.documentElement.classList.toggle('is-mobile-web', mobileWeb);
+  document.body?.classList.toggle('is-mobile-web', mobileWeb);
+  document.documentElement.classList.toggle('is-pwa', standalone);
+  document.body?.classList.toggle('is-pwa', standalone);
+}
+
+function setupPwaInstallBanner() {
+  const banner = document.getElementById('pwaInstallBanner');
+  const dismiss = document.getElementById('pwaInstallDismiss');
+  if (!banner) return;
+  const key = 'usagi-pwa-install-dismissed';
+  let dismissed = false;
+  try {
+    dismissed = localStorage.getItem(key) === '1';
+  } catch {
+    /* ignore */
+  }
+  const show = !api && !isPwaStandalone() && !dismissed;
+  banner.hidden = !show;
+  dismiss?.addEventListener('click', () => {
+    banner.hidden = true;
+    try {
+      localStorage.setItem(key, '1');
+    } catch {
+      /* ignore */
+    }
+  });
 }
 
 async function init() {
   applyStandaloneClass();
+  setupPwaInstallBanner();
   let session = null;
   const chat = initChatUi({
     getSession: () => session,
@@ -1232,6 +1265,7 @@ async function init() {
   session = await requireAppLogin({
     onLoggedIn: async (data) => {
       session = data;
+      setupPwaInstallBanner();
       try {
         await activateAccount(data?.user?.login_id);
       } catch (err) {

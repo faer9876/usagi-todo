@@ -1,12 +1,25 @@
-/** Web / PWA local notifications (iOS home-screen PWA + Android). */
+/** Web / PWA local + Web Push notifications (works when app is closed). */
+
+import { getToken } from './chat/api.js';
+import { getChatBaseUrl } from './chat/config.js';
 
 const SW_URL = './sw.js';
 const ICON_URL = './assets/pwa/icon-192.png';
 
 let swRegPromise = null;
+let pushSetupPromise = null;
 
 export function isNotificationSupported() {
   return typeof window !== 'undefined' && 'Notification' in window;
+}
+
+export function isWebPushSupported() {
+  return (
+    typeof window !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    'Notification' in window
+  );
 }
 
 export async function registerNotifyServiceWorker() {
@@ -40,6 +53,107 @@ export async function ensureNotifyPermission() {
   }
   await registerNotifyServiceWorker();
   return { ok: true, permission };
+}
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i += 1) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function collectDeviceInfo() {
+  const standalone =
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.matchMedia('(display-mode: minimal-ui)').matches ||
+    window.navigator.standalone === true;
+  const ua = navigator.userAgent || '';
+  let platform = navigator.platform || '';
+  if (/iPhone|iPad|iPod/i.test(ua)) platform = 'iOS';
+  else if (/Android/i.test(ua)) platform = 'Android';
+  else if (/Windows/i.test(ua)) platform = 'Windows';
+  else if (/Mac/i.test(ua)) platform = 'macOS';
+  return {
+    user_agent: ua.slice(0, 400),
+    platform: String(platform).slice(0, 80),
+    language: String(navigator.language || '').slice(0, 40),
+    standalone: Boolean(standalone),
+    label: standalone ? 'PWA' : 'Browser',
+  };
+}
+
+async function fetchVapidPublicKey() {
+  const base = getChatBaseUrl();
+  const res = await fetch(`${base}/push/vapid-public-key`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.publicKey) {
+    throw new Error(data.error || 'vapid key unavailable');
+  }
+  return data.publicKey;
+}
+
+async function postPushSubscription(subscription, device) {
+  const token = getToken();
+  if (!token) throw new Error('login required');
+  const base = getChatBaseUrl();
+  const res = await fetch(`${base}/push/subscribe`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      subscription: subscription.toJSON ? subscription.toJSON() : subscription,
+      device,
+    }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  return data;
+}
+
+/** Register this device for server Web Push (alarms while app closed). */
+export async function setupWebPush() {
+  if (!isWebPushSupported()) {
+    return { ok: false, reason: 'unsupported' };
+  }
+  if (!getToken()) {
+    return { ok: false, reason: 'no-token' };
+  }
+  if (pushSetupPromise) return pushSetupPromise;
+
+  pushSetupPromise = (async () => {
+    const perm = await ensureNotifyPermission();
+    if (!perm.ok) return perm;
+
+    const reg = await registerNotifyServiceWorker();
+    if (!reg?.pushManager) {
+      return { ok: false, reason: 'no-push-manager' };
+    }
+
+    const publicKey = await fetchVapidPublicKey();
+    let subscription = await reg.pushManager.getSubscription();
+    if (!subscription) {
+      subscription = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(publicKey),
+      });
+    }
+
+    await postPushSubscription(subscription, collectDeviceInfo());
+    return { ok: true, endpoint: subscription.endpoint };
+  })()
+    .catch((err) => {
+      console.error('[web push setup]', err);
+      return { ok: false, reason: 'setup-failed', error: err };
+    })
+    .finally(() => {
+      pushSetupPromise = null;
+    });
+
+  return pushSetupPromise;
 }
 
 export async function showWebNotification(title, body = '', meta = {}) {

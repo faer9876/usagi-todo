@@ -10,6 +10,7 @@ const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
 const { WebSocketServer } = require('ws');
+const { initPushReminders } = require('./pushReminders');
 
 function uuidv4() {
   return crypto.randomUUID();
@@ -120,6 +121,8 @@ ensureColumn('user_appearance', 'filter', "filter text not null default 'all'");
 function nowIso() {
   return new Date().toISOString();
 }
+
+const pushApi = initPushReminders({ db, dataDir: DATA_DIR, nowIso });
 
 function seedUsers() {
   const seedPassword = process.env.USAGI_CHAT_SEED_PASSWORD;
@@ -782,6 +785,48 @@ app.post('/messages/:id/vote', requireAuth, (req, res) => {
   res.json({ message });
 });
 
+app.get('/push/vapid-public-key', (_req, res) => {
+  res.json({ publicKey: pushApi.vapidPublicKey });
+});
+
+app.post('/push/subscribe', requireAuth, (req, res) => {
+  const sub = req.body?.subscription || req.body;
+  const endpoint = String(sub?.endpoint || '').trim();
+  const p256dh = String(sub?.keys?.p256dh || '').trim();
+  const auth = String(sub?.keys?.auth || '').trim();
+  if (!endpoint || !p256dh || !auth) {
+    res.status(400).json({ error: 'subscription keys required' });
+    return;
+  }
+  const device = req.body?.device || {};
+  const at = nowIso();
+  pushApi.upsertDevice.run({
+    endpoint,
+    user_id: req.user.id,
+    p256dh,
+    auth,
+    user_agent: String(device.user_agent || req.headers['user-agent'] || '').slice(0, 400),
+    platform: String(device.platform || '').slice(0, 80),
+    language: String(device.language || '').slice(0, 40),
+    standalone: device.standalone ? 1 : 0,
+    label: String(device.label || '').slice(0, 80),
+    created_at: at,
+    updated_at: at,
+    last_seen_at: at,
+  });
+  res.json({ ok: true });
+});
+
+app.delete('/push/subscribe', requireAuth, (req, res) => {
+  const endpoint = String(req.body?.endpoint || '').trim();
+  if (!endpoint) {
+    res.status(400).json({ error: 'endpoint required' });
+    return;
+  }
+  pushApi.deleteDevice.run(endpoint, req.user.id);
+  res.json({ ok: true });
+});
+
 app.get('/todos', requireAuth, (req, res) => {
   const row = db.prepare('select payload, updated_at from user_todos where user_id = ?').get(req.user.id);
   let todos = [];
@@ -1091,4 +1136,6 @@ app.use('/appearance', express.static(APPEARANCE_DIR, { index: false, redirect: 
 
 server.listen(PORT, HOST, () => {
   console.log(`[usagi-chat] listening on http://${HOST}:${PORT}`);
+  pushApi.startWorker(30 * 1000);
+  console.log('[usagi-chat] push reminder worker started');
 });

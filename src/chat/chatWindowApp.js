@@ -1,6 +1,6 @@
 import { initChatUi, requireAppLogin } from './chatUi.js';
 import { bindAppViewport } from '../viewport.js';
-import { registerNotifyServiceWorker, showWebNotification } from '../webNotify.js';
+import { registerNotifyServiceWorker, setupWebPush, showWebNotification } from '../webNotify.js';
 
 const api = window.usagiTodo;
 
@@ -20,7 +20,9 @@ async function boot() {
   applyStandaloneClass();
   bindAppViewport();
   if (!api) {
-    registerNotifyServiceWorker().catch(() => {});
+    registerNotifyServiceWorker()
+      .then(() => setupWebPush())
+      .catch(() => {});
   }
   let session = null;
   const params = new URLSearchParams(window.location.search);

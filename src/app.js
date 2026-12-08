@@ -37,6 +37,7 @@ import {
   ensureNotifyPermission,
   registerNotifyServiceWorker,
   showWebNotification,
+  setupWebPush,
 } from './webNotify.js';
 
 const api = window.usagiTodo;
@@ -53,7 +54,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.47';
+const APP_VERSION = '1.6.48';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -1497,13 +1498,18 @@ async function checkWebReminders() {
 
 function startWebReminderLoop() {
   if (api) return;
-  ensureNotifyPermission().catch(() => {});
+  ensureNotifyPermission()
+    .then(() => setupWebPush())
+    .catch(() => {});
   checkWebReminders().catch(() => {});
   setInterval(() => {
     checkWebReminders().catch(() => {});
   }, 30 * 1000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) checkWebReminders().catch(() => {});
+    if (!document.hidden) {
+      checkWebReminders().catch(() => {});
+      setupWebPush().catch(() => {});
+    }
   });
 }
 
@@ -1876,9 +1882,14 @@ async function init() {
       alert(tip);
       return;
     }
+    const push = await setupWebPush();
     const result = await showWebNotification('뿌릿! 야하~', '모바일 알림 테스트');
     if (!result?.ok) {
       alert('알림 표시에 실패했어요. 홈 화면 앱으로 다시 열어 보세요.');
+      return;
+    }
+    if (push?.ok) {
+      alert('알림 테스트 완료. 이 기기 정보가 저장되어 앱을 닫아도 일정 알람이 옵니다.');
     }
   });
 

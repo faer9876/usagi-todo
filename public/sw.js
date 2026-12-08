@@ -1,5 +1,5 @@
-/* Usagi Todo service worker — local notifications for installed PWA */
-const SW_VERSION = 'usagi-sw-v1';
+/* Usagi Todo service worker — local + Web Push notifications */
+const SW_VERSION = 'usagi-sw-v2-push';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(self.skipWaiting());
@@ -7,6 +7,34 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    try {
+      data = { body: event.data?.text?.() || '' };
+    } catch {
+      data = {};
+    }
+  }
+  const title = data.title || 'Usagi Todo';
+  const options = {
+    body: data.body || '알림',
+    icon: data.icon || '/usagi-todo/assets/pwa/icon-192.png',
+    badge: data.badge || '/usagi-todo/assets/pwa/icon-192.png',
+    tag: data.tag || 'usagi-todo',
+    renotify: true,
+    data: {
+      url: data.url || '/usagi-todo/',
+      peer_id: data.peer_id || null,
+      todo_id: data.todo_id || null,
+      type: data.type || 'push',
+    },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', (event) => {

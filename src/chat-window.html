@@ -105,28 +105,20 @@
               <button type="button" class="ghost-btn" data-game-tab="ladder">사다리</button>
             </div>
             <div id="chatRoulettePanel" class="chat-game-panel">
-              <p class="hint">최대 10개 · 비율(가중치) 설정 가능</p>
+              <p class="hint">참가자는 채팅방 인원으로 고정 · 비율만 조절</p>
+              <p class="chat-ladder-members" id="chatRouletteMembers"></p>
               <div id="chatRouletteRows" class="chat-game-rows"></div>
-              <button type="button" class="ghost-btn" id="chatRouletteAdd">항목 추가</button>
             </div>
             <div id="chatLadderPanel" class="chat-game-panel" hidden>
-              <p class="hint">최대 10명 · 위(참가자) / 아래(결과)</p>
-              <div class="chat-ladder-cols">
-                <div>
-                  <span class="field-label">참가자</span>
-                  <div id="chatLadderEntries" class="chat-game-rows"></div>
-                </div>
-                <div>
-                  <span class="field-label">결과</span>
-                  <div id="chatLadderExits" class="chat-game-rows"></div>
-                </div>
-              </div>
-              <button type="button" class="ghost-btn" id="chatLadderAdd">행 추가</button>
+              <p class="hint" id="chatLadderHint">참가자는 채팅방 인원으로 고정 · 항목만 입력</p>
+              <p class="chat-ladder-members" id="chatLadderMembers"></p>
+              <span class="field-label">항목</span>
+              <div id="chatLadderExits" class="chat-game-rows"></div>
             </div>
             <p class="chat-error" id="chatGameError"></p>
             <div class="dialog-actions">
               <button type="button" class="ghost-btn" id="chatGameCancel">취소</button>
-              <button type="button" class="primary-btn" id="chatGameRun">실행·전송</button>
+              <button type="button" class="primary-btn" id="chatGameRun">만들기·전송</button>
             </div>
           </div>
         </dialog>

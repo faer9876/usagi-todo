@@ -1,5 +1,18 @@
 /** Roulette / ladder helpers — deterministic once result indices are chosen. */
 
+const WHEEL_COLORS = [
+  '#fff4c2',
+  '#ffe8f0',
+  '#e8f0ff',
+  '#e8fff0',
+  '#fff0e0',
+  '#f3e8ff',
+  '#e0f7fa',
+  '#fce4ec',
+  '#fff8e1',
+  '#efebe9',
+];
+
 function cryptoRandomInt(maxExclusive) {
   const max = Math.floor(maxExclusive);
   if (!Number.isFinite(max) || max <= 0) return 0;
@@ -31,6 +44,38 @@ export function pickWeightedIndex(weights) {
   return list.length - 1;
 }
 
+export function wheelColors(count) {
+  const n = Math.max(0, Number(count) || 0);
+  return Array.from({ length: n }, (_, i) => WHEEL_COLORS[i % WHEEL_COLORS.length]);
+}
+
+/** Cumulative degree ranges for weighted slices (0° = pointer/top going clockwise). */
+export function wheelSegments(items) {
+  const list = items || [];
+  const total = list.reduce((s, it) => s + Math.max(1, Number(it.weight) || 1), 0) || 1;
+  let cursor = 0;
+  return list.map((it) => {
+    const weight = Math.max(1, Number(it.weight) || 1);
+    const sweep = (weight / total) * 360;
+    const start = cursor;
+    const end = cursor + sweep;
+    const mid = start + sweep / 2;
+    cursor = end;
+    return { start, mid, end, sweep, label: it.label, weight };
+  });
+}
+
+/** CSS degrees to rotate the wheel so segment mid lands under top pointer. */
+export function spinDegreesForWinner(items, winnerIndex, turns = 5) {
+  const segs = wheelSegments(items);
+  const seg = segs[winnerIndex] || segs[0];
+  if (!seg) return turns * 360;
+  // Pointer is at top. Slice 0 starts at top and goes clockwise in our draw.
+  // Rotating wheel CW by (360 - mid) brings mid to top.
+  const align = (360 - seg.mid + 360) % 360;
+  return turns * 360 + align;
+}
+
 export function buildRouletteResult(items) {
   const cleaned = (items || [])
     .slice(0, 10)
@@ -59,37 +104,45 @@ export function buildLadderResult(entries, exits) {
     .map((s) => String(s || '').trim().slice(0, 20))
     .filter(Boolean)
     .slice(0, 10);
-  if (tops.length < 2) throw new Error('사다리 참가자는 2~10명이 필요해요.');
+  if (tops.length < 2) throw new Error('사다리 참가자는 2명 이상이어야 해요.');
   let bottoms = (exits || [])
     .map((s) => String(s || '').trim().slice(0, 20))
     .filter(Boolean)
     .slice(0, tops.length);
-  while (bottoms.length < tops.length) bottoms.push(`${bottoms.length + 1}`);
-  bottoms = bottoms.slice(0, tops.length);
+  if (bottoms.length !== tops.length) {
+    throw new Error(`항목을 참가자 수(${tops.length}개)만큼 입력해 주세요.`);
+  }
 
   const n = tops.length;
-  const rows = Math.max(6, Math.min(14, n * 2 + 2));
+  const rows = Math.max(8, Math.min(16, n * 3 + 2));
   const bridges = [];
   for (let r = 0; r < rows; r += 1) {
     const row = [];
     let prev = false;
     for (let g = 0; g < n - 1; g += 1) {
-      // Avoid adjacent bridges on same row.
       const place = !prev && cryptoRandomInt(2) === 1;
       row.push(place);
       prev = place;
+    }
+    // Ensure at least one bridge every few rows for visual interest
+    if (!row.some(Boolean) && n > 1) {
+      row[cryptoRandomInt(n - 1)] = true;
     }
     bridges.push(row);
   }
 
   const mapping = [];
+  const paths = [];
   for (let start = 0; start < n; start += 1) {
     let col = start;
+    const path = [{ row: -1, col }];
     for (let r = 0; r < rows; r += 1) {
       if (col > 0 && bridges[r][col - 1]) col -= 1;
       else if (col < n - 1 && bridges[r][col]) col += 1;
+      path.push({ row: r, col });
     }
     mapping.push(col);
+    paths.push(path);
   }
 
   return {
@@ -99,6 +152,7 @@ export function buildLadderResult(entries, exits) {
     rows,
     bridges,
     mapping,
+    paths,
   };
 }
 

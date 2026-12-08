@@ -104,11 +104,13 @@
               <button type="button" class="ghost-btn is-active" data-game-tab="roulette">룰렛</button>
               <button type="button" class="ghost-btn" data-game-tab="ladder">사다리</button>
             </div>
-            <div id="chatRoulettePanel" class="chat-game-panel">
+            <div id="chatRoulettePanel" class="chat-game-panel is-shown">
+              <p class="hint">항목 이름과 가중치를 입력하세요</p>
               <button type="button" class="ghost-btn" id="chatRouletteAdd">항목 추가</button>
               <div id="chatRouletteRows" class="chat-game-rows"></div>
             </div>
             <div id="chatLadderPanel" class="chat-game-panel" hidden>
+              <p class="hint" id="chatLadderHint">항목만 추가 · 상단 번호 / 하단 이름</p>
               <button type="button" class="ghost-btn" id="chatLadderAdd">항목 추가</button>
               <div id="chatLadderExits" class="chat-game-rows"></div>
             </div>

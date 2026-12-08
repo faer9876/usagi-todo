@@ -331,21 +331,45 @@ export function initChatUi({
     const stops = segs.map((seg, i) => `${colors[i]} ${seg.start}deg ${seg.end}deg`);
     wheel.style.background = `conic-gradient(from 0deg, ${stops.join(', ')})`;
 
-    const labels = document.createElement('div');
-    labels.className = 'chat-wheel-labels';
-    segs.forEach((seg) => {
-      const lab = document.createElement('span');
-      lab.className = 'chat-wheel-label';
-      lab.textContent = seg.label;
-      // Place at slice mid-angle; keep text upright relative to the wheel face
-      const rad = ((seg.mid - 90) * Math.PI) / 180;
-      const r = 52;
-      lab.style.left = `${50 + Math.cos(rad) * r}%`;
-      lab.style.top = `${50 + Math.sin(rad) * r}%`;
-      lab.style.transform = `translate(-50%, -50%) rotate(${seg.mid}deg)`;
-      labels.appendChild(lab);
-    });
-    wheel.appendChild(labels);
+    // Canvas labels stay inside the circle (DOM % + overflow was clipping them)
+    const labelCanvas = document.createElement('canvas');
+    labelCanvas.className = 'chat-wheel-label-canvas';
+    const paintLabels = () => {
+      const size = Math.max(1, Math.round(wheel.clientWidth || 220));
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      labelCanvas.width = size * dpr;
+      labelCanvas.height = size * dpr;
+      labelCanvas.style.width = `${size}px`;
+      labelCanvas.style.height = `${size}px`;
+      const c = labelCanvas.getContext('2d');
+      if (!c) return;
+      c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c.clearRect(0, 0, size, size);
+      const cx = size / 2;
+      const cy = size / 2;
+      const radius = size * 0.32;
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.font = `700 ${Math.max(11, Math.round(size * 0.055))}px Pretendard, sans-serif`;
+      segs.forEach((seg) => {
+        const rad = ((seg.mid - 90) * Math.PI) / 180;
+        const x = cx + Math.cos(rad) * radius;
+        const y = cy + Math.sin(rad) * radius;
+        const text = String(seg.label || '').slice(0, 8);
+        c.save();
+        c.translate(x, y);
+        c.rotate((seg.mid * Math.PI) / 180);
+        c.lineWidth = 3;
+        c.strokeStyle = 'rgba(255,248,228,0.95)';
+        c.strokeText(text, 0, 0);
+        c.fillStyle = '#3a2f28';
+        c.fillText(text, 0, 0);
+        c.restore();
+      });
+    };
+    wheel.appendChild(labelCanvas);
+    requestAnimationFrame(paintLabels);
+
     const hub = document.createElement('div');
     hub.className = 'chat-wheel-hub';
     hub.textContent = '★';
@@ -1102,28 +1126,39 @@ export function initChatUi({
     document.querySelectorAll('[data-game-tab]').forEach((btn) => {
       btn.classList.toggle('is-active', btn.getAttribute('data-game-tab') === gameTab);
     });
-    if (els.roulettePanel) els.roulettePanel.hidden = gameTab !== 'roulette';
-    if (els.ladderPanel) els.ladderPanel.hidden = gameTab !== 'ladder';
+    if (els.roulettePanel) {
+      els.roulettePanel.hidden = gameTab !== 'roulette';
+      els.roulettePanel.classList.toggle('is-shown', gameTab === 'roulette');
+    }
+    if (els.ladderPanel) {
+      els.ladderPanel.hidden = gameTab !== 'ladder';
+      els.ladderPanel.classList.toggle('is-shown', gameTab === 'ladder');
+    }
   }
 
-  function makeTextRow(placeholder, extraHtml = '', { deletable = true } = {}) {
+  function weightFieldHtml() {
+    return '<input type="number" class="input chat-weight" min="1" max="100" value="1" title="가중치" aria-label="가중치" />';
+  }
+
+  function makeTextRow(placeholder, { withWeight = false, deletable = true } = {}) {
     const row = document.createElement('div');
-    row.className = 'chat-game-row';
+    row.className = withWeight ? 'chat-game-row is-weighted' : 'chat-game-row';
+    const weight = withWeight ? weightFieldHtml() : '';
     const del = deletable
       ? '<button type="button" class="ghost-btn chat-game-del">삭제</button>'
       : '';
-    row.innerHTML = `<input type="text" class="input" maxlength="40" placeholder="${placeholder}" />${extraHtml}${del}`;
+    row.innerHTML = `<input type="text" class="input" maxlength="40" placeholder="${placeholder}" />${weight}${del}`;
     row.querySelector('.chat-game-del')?.addEventListener('click', () => {
       row.remove();
     });
     return row;
   }
 
-  function resetItemRows(container, count) {
+  function resetItemRows(container, count, { withWeight = false } = {}) {
     if (!container) return;
     container.innerHTML = '';
     for (let i = 0; i < count; i += 1) {
-      container.appendChild(makeTextRow(`항목 ${i + 1}`));
+      container.appendChild(makeTextRow(`항목 ${i + 1}`, { withWeight }));
     }
   }
 
@@ -1132,13 +1167,16 @@ export function initChatUi({
   }
 
   function readRouletteItems() {
-    return readItemLabels(els.rouletteRows).map((label) => ({ label, weight: 1 }));
+    return [...(els.rouletteRows?.children || [])].map((row) => ({
+      label: row.querySelector('input[type="text"]')?.value || '',
+      weight: row.querySelector('input.chat-weight')?.value || '1',
+    }));
   }
 
   function ensureVoteOptions(min = 2) {
     if (!els.voteOptions) return;
     while (els.voteOptions.children.length < min) {
-      els.voteOptions.appendChild(makeTextRow('선택지'));
+      els.voteOptions.appendChild(makeTextRow('선택지', { withWeight: false }));
     }
   }
 
@@ -1152,8 +1190,8 @@ export function initChatUi({
       return;
     }
     if (els.gameError) els.gameError.textContent = '';
-    resetItemRows(els.rouletteRows, 2);
-    resetItemRows(els.ladderExits, 2);
+    resetItemRows(els.rouletteRows, 2, { withWeight: true });
+    resetItemRows(els.ladderExits, 2, { withWeight: false });
     setGameTab('roulette');
     els.gameDialog?.showModal();
   });
@@ -1161,14 +1199,14 @@ export function initChatUi({
   els.rouletteAdd?.addEventListener('click', () => {
     if ((els.rouletteRows?.children.length || 0) >= 10) return;
     els.rouletteRows.appendChild(
-      makeTextRow(`항목 ${(els.rouletteRows.children.length || 0) + 1}`)
+      makeTextRow(`항목 ${(els.rouletteRows.children.length || 0) + 1}`, { withWeight: true })
     );
   });
 
   els.ladderAdd?.addEventListener('click', () => {
     if ((els.ladderExits?.children.length || 0) >= 10) return;
     els.ladderExits.appendChild(
-      makeTextRow(`항목 ${(els.ladderExits.children.length || 0) + 1}`)
+      makeTextRow(`항목 ${(els.ladderExits.children.length || 0) + 1}`, { withWeight: false })
     );
   });
 
@@ -1216,7 +1254,7 @@ export function initChatUi({
 
   els.voteAdd?.addEventListener('click', () => {
     if ((els.voteOptions?.children.length || 0) >= 5) return;
-    els.voteOptions.appendChild(makeTextRow('선택지'));
+    els.voteOptions.appendChild(makeTextRow('선택지', { withWeight: false }));
   });
 
   els.voteCancel?.addEventListener('click', () => els.voteDialog?.close());

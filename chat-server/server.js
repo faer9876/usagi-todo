@@ -106,6 +106,9 @@ function ensureColumn(table, column, ddl) {
 ensureColumn('profiles', 'is_admin', 'is_admin integer not null default 0');
 ensureColumn('messages', 'recipient_id', 'recipient_id text');
 ensureColumn('messages', 'file_id', 'file_id text');
+ensureColumn('user_appearance', 'footer_text', 'footer_text text');
+ensureColumn('user_appearance', 'footer_marquee', 'footer_marquee integer not null default 1');
+ensureColumn('user_appearance', 'filter', "filter text not null default 'all'");
 
 function nowIso() {
   return new Date().toISOString();
@@ -342,6 +345,9 @@ function publicAppearance(row, req) {
     bg_name: bgName,
     bg_url: row?.bg_path ? `${base}/appearance/${row.bg_path}` : null,
     logo_url: row?.logo_path ? `${base}/appearance/${row.logo_path}` : null,
+    footer_text: typeof row?.footer_text === 'string' ? row.footer_text : null,
+    footer_marquee: row?.footer_marquee === 0 || row?.footer_marquee === false ? false : true,
+    filter: typeof row?.filter === 'string' && row.filter ? row.filter : 'all',
     updated_at: row?.updated_at || null,
   };
 }
@@ -718,19 +724,40 @@ app.get('/appearance', requireAuth, (req, res) => {
 
 app.put('/appearance', requireAuth, (req, res) => {
   const row = ensureAppearanceRow(req.user.id);
-  const bgName =
-    typeof req.body?.bg_name === 'string' && req.body.bg_name.trim()
-      ? String(req.body.bg_name).trim().slice(0, 180)
-      : row.bg_name || '__default__';
+  const body = req.body || {};
+  let bgName = row.bg_name || '__default__';
+  if (typeof body.bg_name === 'string' && body.bg_name.trim()) {
+    bgName = String(body.bg_name).trim().slice(0, 180);
+  }
   const at = nowIso();
   let bgPath = row.bg_path;
-  if (bgName === '__default__') {
+  if (Object.prototype.hasOwnProperty.call(body, 'bg_name') && bgName === '__default__') {
     unlinkAppearanceFile(bgPath);
     bgPath = null;
   }
+
+  let footerText = row.footer_text;
+  if (typeof body.footer_text === 'string') {
+    footerText = String(body.footer_text).slice(0, 120);
+  }
+
+  let footerMarquee = row.footer_marquee === 0 ? 0 : 1;
+  if (typeof body.footer_marquee === 'boolean') {
+    footerMarquee = body.footer_marquee ? 1 : 0;
+  } else if (body.footer_marquee === 0 || body.footer_marquee === 1) {
+    footerMarquee = Number(body.footer_marquee);
+  }
+
+  let filter = row.filter || 'all';
+  if (typeof body.filter === 'string' && body.filter.trim()) {
+    filter = String(body.filter).trim().slice(0, 32);
+  }
+
   db.prepare(
-    `update user_appearance set bg_name = ?, bg_path = ?, updated_at = ? where user_id = ?`
-  ).run(bgName, bgPath, at, req.user.id);
+    `update user_appearance
+     set bg_name = ?, bg_path = ?, footer_text = ?, footer_marquee = ?, filter = ?, updated_at = ?
+     where user_id = ?`
+  ).run(bgName, bgPath, footerText, footerMarquee, filter, at, req.user.id);
   res.json(publicAppearance(getAppearanceRow(req.user.id), req));
 });
 

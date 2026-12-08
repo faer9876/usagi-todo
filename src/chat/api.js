@@ -227,10 +227,15 @@ export async function fetchAppearanceRemote() {
   return request('/appearance');
 }
 
-export async function saveAppearanceMetaRemote({ bg_name } = {}) {
+export async function saveAppearanceMetaRemote(patch = {}) {
+  const body = {};
+  if (typeof patch.bg_name === 'string') body.bg_name = patch.bg_name;
+  if (typeof patch.footer_text === 'string') body.footer_text = patch.footer_text;
+  if (typeof patch.footer_marquee === 'boolean') body.footer_marquee = patch.footer_marquee;
+  if (typeof patch.filter === 'string') body.filter = patch.filter;
   return request('/appearance', {
     method: 'PUT',
-    body: JSON.stringify({ bg_name }),
+    body: JSON.stringify(body),
   });
 }
 

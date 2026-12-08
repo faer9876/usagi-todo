@@ -1477,6 +1477,39 @@ html.is-mobile-web.is-pwa .app-shell {
   padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
 }
 
+/* Keep profile/background aspect ratio identical to PC (no stretch) */
+html.is-mobile-web .brand-logo,
+html.is-mobile-web .profile-preview img {
+  object-fit: contain;
+  background: linear-gradient(145deg, #fff6c8, #f0c94a);
+}
+
+html.is-mobile-web .bg-image {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  top: 50%;
+  left: 50%;
+  object-fit: cover;
+  object-position: center;
+  opacity: 0.38;
+  animation: none;
+  transform: translate(-50%, -50%);
+}
+
+html.is-mobile-web .bg-option img {
+  object-fit: contain;
+  background: #fffbeb;
+}
+
+html.is-mobile-web .footer {
+  min-height: 28px;
+}
+
+html.is-mobile-web .settings-field input[type='text'] {
+  font-size: 16px; /* avoid iOS zoom on focus */
+}
+
 html.is-mobile-web .header {
   display: flex;
   flex-direction: column;

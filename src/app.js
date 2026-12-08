@@ -5,6 +5,7 @@ import {
   ensureFutureRemindAt,
   formatRepeatLabel,
   isRepeatEnabled,
+  nextRemindAt,
   reactivateCompletedRepeating,
 } from './recurrence.js';
 import {
@@ -51,6 +52,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
+const APP_VERSION = '1.6.36';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -1058,6 +1060,32 @@ async function initLogo() {
   applyLogoDataUrl(logo || null, { syncRemote: false, cache: Boolean(logo) });
 }
 
+function applyRemotePrefs(remote) {
+  if (!remote) return;
+  if (typeof remote.filter === 'string' && remote.filter) {
+    filter = remote.filter;
+    writeScoped(FILTER_KEY, filter);
+    document.querySelectorAll('.filter-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.filter === filter);
+    });
+    if (api?.setAccountPrefs) {
+      api.setAccountPrefs({ filter }).catch(() => {});
+    }
+  }
+  if (typeof remote.footer_text === 'string') {
+    const footerText = remote.footer_text.trim()
+      ? remote.footer_text.trim()
+      : DEFAULT_FOOTER_TEXT;
+    const footerMarquee = remote.footer_marquee !== false;
+    writeScoped(FOOTER_TEXT_KEY, footerText);
+    writeScoped(FOOTER_MARQUEE_KEY, footerMarquee ? '1' : '0');
+    applyFooterSettings({ footerText, footerMarquee });
+    if (api?.setFooterSettings) {
+      api.setFooterSettings({ footerText, footerMarquee }).catch(() => {});
+    }
+  }
+}
+
 async function syncAppearanceFromRemote() {
   if (!getToken()) return;
   try {
@@ -1106,6 +1134,32 @@ async function syncAppearanceFromRemote() {
       }
     }
 
+    if (typeof remote?.footer_text === 'string') {
+      applyRemotePrefs(remote);
+    } else {
+      // Push local banner/filter to cloud when remote has no banner yet
+      const localFooter =
+        readScoped(FOOTER_TEXT_KEY, DEFAULT_FOOTER_TEXT) || DEFAULT_FOOTER_TEXT;
+      const localMarquee = readScoped(FOOTER_MARQUEE_KEY, '1') !== '0';
+      const localFilter = readScoped(FILTER_KEY, filter) || filter || 'all';
+      try {
+        const data = await saveAppearanceMetaRemote({
+          footer_text: localFooter,
+          footer_marquee: localMarquee,
+          filter: localFilter,
+        });
+        if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
+        if (typeof data?.filter === 'string') applyRemotePrefs(data);
+      } catch (err) {
+        console.error('[prefs push]', err);
+      }
+    }
+    if (typeof remote?.filter === 'string' && remote.filter && typeof remote?.footer_text === 'string') {
+      /* filter already applied in applyRemotePrefs */
+    } else if (typeof remote?.filter === 'string' && remote.filter) {
+      applyRemotePrefs({ filter: remote.filter });
+    }
+
     if (remoteUpdated) writeScoped(APPEARANCE_UPDATED_KEY, remoteUpdated);
   } catch (err) {
     console.error('[appearance sync load]', err);
@@ -1150,6 +1204,13 @@ function bindFilters() {
       writeScoped(FILTER_KEY, filter);
       if (api?.setAccountPrefs) {
         api.setAccountPrefs({ filter }).catch(() => {});
+      }
+      if (getToken()) {
+        saveAppearanceMetaRemote({ filter })
+          .then((data) => {
+            if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
+          })
+          .catch(() => {});
       }
       document.querySelectorAll('.filter-btn').forEach((b) => {
         b.classList.toggle('active', b.dataset.filter === filter);
@@ -1294,19 +1355,32 @@ async function saveFooterSettings(partial) {
         : current.footerMarquee,
   };
 
+  writeScoped(FOOTER_TEXT_KEY, next.footerText || DEFAULT_FOOTER_TEXT);
+  writeScoped(FOOTER_MARQUEE_KEY, next.footerMarquee === false ? '0' : '1');
+
   if (api?.setFooterSettings) {
     try {
       const saved = await api.setFooterSettings(next);
-      applyFooterSettings(saved);
-      return saved;
+      applyFooterSettings(saved || next);
     } catch {
-      /* fall through */
+      applyFooterSettings(next);
     }
+  } else {
+    applyFooterSettings(next);
   }
 
-  writeScoped(FOOTER_TEXT_KEY, next.footerText || DEFAULT_FOOTER_TEXT);
-  writeScoped(FOOTER_MARQUEE_KEY, next.footerMarquee === false ? '0' : '1');
-  applyFooterSettings(next);
+  if (getToken()) {
+    try {
+      const data = await saveAppearanceMetaRemote({
+        footer_text: next.footerText || DEFAULT_FOOTER_TEXT,
+        footer_marquee: next.footerMarquee !== false,
+        filter,
+      });
+      if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
+    } catch (err) {
+      console.error('[footer sync]', err);
+    }
+  }
   return next;
 }
 
@@ -1330,6 +1404,66 @@ async function initFooterSettings() {
   });
 }
 
+async function checkWebReminders() {
+  if (api) return;
+  const now = Date.now();
+  let changed = false;
+  for (const todo of todos) {
+    if (!todo.remindAt || todo.done) continue;
+    todo.repeat = normalizeRepeat(todo.repeat);
+    const repeating = isRepeatEnabled(todo.repeat);
+    if (!repeating && todo.notified) continue;
+    const at = Date.parse(todo.remindAt);
+    if (Number.isNaN(at) || at > now) continue;
+
+    await showWebNotification('Usagi Todo', todo.title || '일정 알림', {
+      tag: `todo-${todo.id}`,
+    });
+    changed = true;
+    if (repeating) {
+      let cursor = todo.remindAt;
+      let guard = 0;
+      let next = null;
+      while (guard < 400) {
+        next = nextRemindAt(cursor, todo.repeat, Date.parse(cursor));
+        guard += 1;
+        if (!next) break;
+        if (Date.parse(next) > now) break;
+        cursor = next;
+      }
+      if (next && Date.parse(next) > now) {
+        todo.remindAt = next;
+        todo.notified = false;
+      } else {
+        todo.notified = true;
+      }
+    } else {
+      todo.notified = true;
+    }
+  }
+  if (changed) {
+    await persist();
+    render();
+  }
+}
+
+function startWebReminderLoop() {
+  if (api) return;
+  checkWebReminders().catch(() => {});
+  setInterval(() => {
+    checkWebReminders().catch(() => {});
+  }, 30 * 1000);
+}
+
+function adaptMobileChrome() {
+  if (api) return;
+  document.documentElement.classList.add('is-mobile-web');
+  els.autoLaunchToggle?.closest('label')?.setAttribute('hidden', '');
+  if (els.bgOpenFolder) els.bgOpenFolder.hidden = true;
+  if (els.updateBtn) els.updateBtn.hidden = true;
+  if (els.updateBanner) els.updateBanner.hidden = true;
+}
+
 async function applyRepeatReactivation() {
   // Electron main handles the 08:00 daily pass; this covers browser/dev and late loads.
   const now = new Date();
@@ -1349,6 +1483,10 @@ async function applyRepeatReactivation() {
 
 async function initUpdateCheck() {
   if (!api?.getVersion || !api?.checkUpdate) {
+    if (els.versionLabel) {
+      els.versionLabel.textContent = `웹 v${APP_VERSION}`;
+      els.versionLabel.title = '';
+    }
     return;
   }
 
@@ -1522,13 +1660,15 @@ async function init() {
     reindexByCategory(todos);
   }
   await applyRepeatReactivation();
-  await initBackgrounds();
+  adaptMobileChrome();
   await initLogo();
   await initFooterSettings();
+  await initBackgrounds(); // cloud appearance/banner/filter after local footer bind
   render();
   await initAutoLaunch();
   initAutoLoginSetting();
   await initUpdateCheck();
+  startWebReminderLoop();
 
   els.form.addEventListener('submit', addTodo);
   els.editForm.addEventListener('submit', saveEdit);

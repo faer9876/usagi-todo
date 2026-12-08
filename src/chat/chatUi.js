@@ -25,6 +25,7 @@ import {
   wheelSegments,
   wheelColors,
   spinDegreesForWinner,
+  ladderPathPoints,
 } from './games.js';
 
 function uid() {
@@ -103,9 +104,9 @@ export function initChatUi({
     roulettePanel: document.getElementById('chatRoulettePanel'),
     ladderPanel: document.getElementById('chatLadderPanel'),
     rouletteRows: document.getElementById('chatRouletteRows'),
-    rouletteMembers: document.getElementById('chatRouletteMembers'),
+    rouletteAdd: document.getElementById('chatRouletteAdd'),
     ladderExits: document.getElementById('chatLadderExits'),
-    ladderMembers: document.getElementById('chatLadderMembers'),
+    ladderAdd: document.getElementById('chatLadderAdd'),
     ladderHint: document.getElementById('chatLadderHint'),
     voteDialog: document.getElementById('chatVoteDialog'),
     voteForm: document.getElementById('chatVoteForm'),
@@ -309,17 +310,6 @@ export function initChatUi({
     });
   }
 
-  function roomParticipantNames() {
-    const meUser = sessionMe();
-    const names = [];
-    const meName = meUser?.display_name || meUser?.login_id;
-    if (meName) names.push(String(meName).slice(0, 20));
-    const peerName = peer?.display_name || peer?.login_id;
-    if (peerName) names.push(String(peerName).slice(0, 20));
-    // de-dupe while preserving order
-    return names.filter((n, i) => names.indexOf(n) === i);
-  }
-
   function renderRouletteCard(payload) {
     const wrap = document.createElement('div');
     wrap.className = 'chat-rich chat-roulette';
@@ -347,7 +337,7 @@ export function initChatUi({
       lab.className = 'chat-wheel-label';
       lab.textContent = seg.label;
       const rad = ((seg.mid - 90) * Math.PI) / 180;
-      const r = 34;
+      const r = 36;
       lab.style.left = `${50 + Math.cos(rad) * r}%`;
       lab.style.top = `${50 + Math.sin(rad) * r}%`;
       labels.appendChild(lab);
@@ -400,28 +390,33 @@ export function initChatUi({
     return wrap;
   }
 
-  function drawLadderBase(ctx, payload, width, height) {
-    const n = payload.entries?.length || 0;
+  function drawLadderBase(ctx, payload, width, height, { activeCol = -1 } = {}) {
+    const n = Math.max(payload.exits?.length || 0, payload.entries?.length || 0);
     const rows = payload.rows || 8;
     if (!ctx || n < 2) return null;
     const padX = 28;
-    const padY = 28;
+    const padY = 32;
     const gapX = (width - padX * 2) / Math.max(1, n - 1);
     const gapY = (height - padY * 2) / Math.max(1, rows);
     ctx.clearRect(0, 0, width, height);
     ctx.strokeStyle = '#8a7355';
     ctx.lineWidth = 2;
-    ctx.font = '12px Pretendard, sans-serif';
-    ctx.fillStyle = '#3a2f28';
+    ctx.lineCap = 'round';
+    ctx.font = 'bold 13px Pretendard, sans-serif';
     ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
     for (let i = 0; i < n; i += 1) {
       const x = padX + i * gapX;
       ctx.beginPath();
       ctx.moveTo(x, padY);
       ctx.lineTo(x, height - padY);
       ctx.stroke();
-      ctx.fillText(payload.entries[i] || '', x, 14);
-      ctx.fillText(payload.exits[i] || '', x, height - 8);
+      ctx.fillStyle = i === activeCol ? '#e09100' : '#3a2f28';
+      ctx.fillText(String(i + 1), x, 14);
+      ctx.fillStyle = '#3a2f28';
+      ctx.font = '12px Pretendard, sans-serif';
+      ctx.fillText(payload.exits?.[i] || '', x, height - 12);
+      ctx.font = 'bold 13px Pretendard, sans-serif';
     }
     for (let r = 0; r < rows; r += 1) {
       const y = padY + (r + 0.5) * gapY;
@@ -433,7 +428,28 @@ export function initChatUi({
         ctx.stroke();
       }
     }
-    return { padX, padY, gapX, gapY, rows, n };
+    return { padX, padY, gapX, gapY, rows, n, height, width };
+  }
+
+  function hitLadderTop(geom, canvas, clientX, clientY) {
+    if (!geom || !canvas) return -1;
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / Math.max(1, rect.width);
+    const scaleY = canvas.height / Math.max(1, rect.height);
+    const x = (clientX - rect.left) * scaleX;
+    const y = (clientY - rect.top) * scaleY;
+    if (y > geom.padY + 20) return -1;
+    let best = -1;
+    let bestDist = Infinity;
+    for (let i = 0; i < geom.n; i += 1) {
+      const cx = geom.padX + i * geom.gapX;
+      const d = Math.abs(x - cx);
+      if (d < bestDist && d <= Math.max(18, geom.gapX * 0.45)) {
+        bestDist = d;
+        best = i;
+      }
+    }
+    return best;
   }
 
   function renderLadderCard(payload) {
@@ -445,86 +461,65 @@ export function initChatUi({
 
     const canvas = document.createElement('canvas');
     canvas.className = 'chat-ladder-canvas';
-    const n = payload.entries?.length || 0;
+    const n = Math.max(payload.exits?.length || 0, payload.entries?.length || 0);
     const rows = payload.rows || 8;
-    const width = Math.max(220, n * 56);
-    const height = Math.max(200, rows * 22 + 56);
+    const width = Math.max(220, n * 64);
+    const height = Math.max(220, rows * 22 + 64);
     canvas.width = width;
     canvas.height = height;
     const ctx = canvas.getContext('2d');
-    const geom = drawLadderBase(ctx, payload, width, height);
+    let geom = drawLadderBase(ctx, payload, width, height);
 
     const hint = document.createElement('p');
     hint.className = 'hint chat-game-tap';
-    hint.textContent = '탭해서 결과 보기';
-    const list = document.createElement('ul');
-    list.className = 'chat-rich-list';
-    list.hidden = true;
+    hint.textContent = '상단 번호를 눌러 따라가기';
+    const result = document.createElement('p');
+    result.className = 'chat-rich-result';
+    result.hidden = true;
 
+    const colors = ['#e09100', '#e45757', '#4d96ff', '#1f8f4e', '#9b59b6'];
     let animating = false;
-    const showResults = () => {
-      list.innerHTML = '';
-      (payload.entries || []).forEach((name, idx) => {
-        const to = payload.mapping?.[idx];
-        const li = document.createElement('li');
-        li.className = 'is-winner';
-        li.textContent = `${name} → ${payload.exits?.[to] ?? '?'}`;
-        list.appendChild(li);
-      });
-      list.hidden = false;
-      hint.textContent = '다시 보기';
-    };
 
-    const animatePaths = async () => {
-      if (!ctx || !geom || animating) return;
+    const animateOne = async (startCol) => {
+      if (!ctx || !geom || animating || startCol < 0) return;
       animating = true;
-      hint.textContent = '그리는 중…';
-      list.hidden = true;
-      drawLadderBase(ctx, payload, width, height);
-      const colors = ['#e09100', '#e45757', '#4d96ff', '#1f8f4e', '#9b59b6'];
-      const pathSets = payload.paths || [];
-      for (let p = 0; p < pathSets.length; p += 1) {
-        const path = pathSets[p];
-        ctx.strokeStyle = colors[p % colors.length];
-        ctx.lineWidth = 3;
-        ctx.lineCap = 'round';
-        let prev = null;
-        for (const step of path) {
-          const y =
-            step.row < 0
-              ? geom.padY
-              : geom.padY + (step.row + 0.5) * geom.gapY;
-          const x = geom.padX + step.col * geom.gapX;
-          if (prev) {
-            ctx.beginPath();
-            ctx.moveTo(prev.x, prev.y);
-            ctx.lineTo(x, y);
-            ctx.stroke();
-            await new Promise((r) => setTimeout(r, 28));
-          }
-          prev = { x, y };
-        }
-        // drop to bottom label
-        if (prev) {
-          ctx.beginPath();
-          ctx.moveTo(prev.x, prev.y);
-          ctx.lineTo(prev.x, height - geom.padY);
-          ctx.stroke();
-        }
+      hint.textContent = '따라가는 중…';
+      result.hidden = true;
+      geom = drawLadderBase(ctx, payload, width, height, { activeCol: startCol });
+      const { points, endCol } = ladderPathPoints(startCol, payload, geom);
+      ctx.strokeStyle = colors[startCol % colors.length];
+      ctx.lineWidth = 3.5;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let i = 1; i < points.length; i += 1) {
+        const a = points[i - 1];
+        const b = points[i];
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        await new Promise((r) => setTimeout(r, 36));
       }
-      showResults();
+      const item = payload.exits?.[endCol] ?? payload.exits?.[payload.mapping?.[startCol]] ?? '?';
+      result.hidden = false;
+      result.textContent = `${startCol + 1} → ${item}`;
+      hint.textContent = '다른 번호를 눌러 보세요';
       animating = false;
     };
 
-    canvas.addEventListener('click', () => {
-      animatePaths().catch(() => {
-        showResults();
+    canvas.addEventListener('click', (ev) => {
+      if (animating) return;
+      const col = hitLadderTop(geom, canvas, ev.clientX, ev.clientY);
+      if (col < 0) {
+        hint.textContent = '상단 번호를 눌러 주세요';
+        return;
+      }
+      animateOne(col).catch(() => {
         animating = false;
       });
     });
-    hint.addEventListener('click', () => canvas.click());
 
-    wrap.append(canvas, hint, list);
+    wrap.append(canvas, hint, result);
     return wrap;
   }
 
@@ -1115,38 +1110,35 @@ export function initChatUi({
       ? '<button type="button" class="ghost-btn chat-game-del">삭제</button>'
       : '';
     row.innerHTML = `<input type="text" class="input" maxlength="40" placeholder="${placeholder}" />${extraHtml}${del}`;
-    row.querySelector('.chat-game-del')?.addEventListener('click', () => row.remove());
+    row.querySelector('.chat-game-del')?.addEventListener('click', () => {
+      row.remove();
+    });
     return row;
   }
 
-  function fillMembersLabel(el, names) {
-    if (!el) return;
-    el.textContent = `참가자: ${names.join(', ')}`;
+  function weightFieldHtml() {
+    return '<input type="number" class="input chat-weight" min="1" max="100" value="1" title="가중치" aria-label="가중치" />';
   }
 
-  function setupRouletteRows(names) {
-    if (!els.rouletteRows) return;
-    els.rouletteRows.innerHTML = '';
-    names.forEach((name) => {
-      const row = makeTextRow('참가자', '<input type="number" class="input chat-weight" min="1" max="100" value="1" title="비율" />', {
-        deletable: false,
-      });
-      const input = row.querySelector('input[type="text"]');
-      if (input) {
-        input.value = name;
-        input.readOnly = true;
-      }
-      els.rouletteRows.appendChild(row);
-    });
-  }
-
-  function setupLadderItemRows(count) {
-    if (!els.ladderExits) return;
-    els.ladderExits.innerHTML = '';
+  function resetItemRows(container, count, { withWeight = false } = {}) {
+    if (!container) return;
+    container.innerHTML = '';
     for (let i = 0; i < count; i += 1) {
-      const row = makeTextRow(`항목 ${i + 1}`, '', { deletable: false });
-      els.ladderExits.appendChild(row);
+      container.appendChild(
+        makeTextRow(`항목 ${i + 1}`, withWeight ? weightFieldHtml() : '')
+      );
     }
+  }
+
+  function readItemLabels(container) {
+    return [...(container?.querySelectorAll('input[type="text"]') || [])].map((el) => el.value);
+  }
+
+  function readRouletteItems() {
+    return [...(els.rouletteRows?.children || [])].map((row) => ({
+      label: row.querySelector('input[type="text"]')?.value || '',
+      weight: row.querySelector('input.chat-weight')?.value || '1',
+    }));
   }
 
   function ensureVoteOptions(min = 2) {
@@ -1165,18 +1157,25 @@ export function initChatUi({
       alert('상대를 먼저 선택해 주세요.');
       return;
     }
-    const names = roomParticipantNames();
-    if (names.length < 2) {
-      alert('채팅방 인원이 2명 이상일 때 게임을 만들 수 있어요.');
-      return;
-    }
     if (els.gameError) els.gameError.textContent = '';
-    fillMembersLabel(els.rouletteMembers, names);
-    fillMembersLabel(els.ladderMembers, names);
-    setupRouletteRows(names);
-    setupLadderItemRows(names.length);
+    resetItemRows(els.rouletteRows, 2, { withWeight: true });
+    resetItemRows(els.ladderExits, 2, { withWeight: false });
     setGameTab('roulette');
     els.gameDialog?.showModal();
+  });
+
+  els.rouletteAdd?.addEventListener('click', () => {
+    if ((els.rouletteRows?.children.length || 0) >= 10) return;
+    els.rouletteRows.appendChild(
+      makeTextRow(`항목 ${(els.rouletteRows.children.length || 0) + 1}`, weightFieldHtml())
+    );
+  });
+
+  els.ladderAdd?.addEventListener('click', () => {
+    if ((els.ladderExits?.children.length || 0) >= 10) return;
+    els.ladderExits.appendChild(
+      makeTextRow(`항목 ${(els.ladderExits.children.length || 0) + 1}`)
+    );
   });
 
   els.gameCancel?.addEventListener('click', () => els.gameDialog?.close());
@@ -1185,24 +1184,13 @@ export function initChatUi({
     if (!peer) return;
     if (els.gameError) els.gameError.textContent = '';
     try {
-      const names = roomParticipantNames();
-      if (names.length < 2) throw new Error('채팅방 인원이 부족해요.');
       let payload;
       let kind;
       if (gameTab === 'ladder') {
-        const exits = [...(els.ladderExits?.querySelectorAll('input[type="text"]') || [])].map(
-          (el) => el.value
-        );
-        payload = buildLadderResult(names, exits);
+        payload = buildLadderResult(readItemLabels(els.ladderExits));
         kind = 'ladder';
       } else {
-        const items = [...(els.rouletteRows?.children || [])].map((row, idx) => {
-          const label =
-            row.querySelector('input[type="text"]')?.value || names[idx] || `참가자${idx + 1}`;
-          const weight = row.querySelector('input.chat-weight')?.value || '1';
-          return { label, weight };
-        });
-        payload = buildRouletteResult(items);
+        payload = buildRouletteResult(readRouletteItems());
         kind = 'roulette';
       }
       const { message } = await sendMessage({

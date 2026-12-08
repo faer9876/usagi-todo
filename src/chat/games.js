@@ -70,8 +70,6 @@ export function spinDegreesForWinner(items, winnerIndex, turns = 5) {
   const segs = wheelSegments(items);
   const seg = segs[winnerIndex] || segs[0];
   if (!seg) return turns * 360;
-  // Pointer is at top. Slice 0 starts at top and goes clockwise in our draw.
-  // Rotating wheel CW by (360 - mid) brings mid to top.
   const align = (360 - seg.mid + 360) % 360;
   return turns * 360 + align;
 }
@@ -96,24 +94,18 @@ export function buildRouletteResult(items) {
 }
 
 /**
- * Classic ladder: N tops, N bottoms, random horizontal bridges.
- * bridges[row][gap] = true means a bridge between column gap and gap+1 at that row.
+ * Ladder of N items: tops are 1..N, bottoms are item labels.
+ * bridges[row][gap] = true means a bridge between column gap and gap+1.
  */
-export function buildLadderResult(entries, exits) {
-  const tops = (entries || [])
+export function buildLadderResult(exits) {
+  const bottoms = (exits || [])
     .map((s) => String(s || '').trim().slice(0, 20))
     .filter(Boolean)
     .slice(0, 10);
-  if (tops.length < 2) throw new Error('사다리 참가자는 2명 이상이어야 해요.');
-  let bottoms = (exits || [])
-    .map((s) => String(s || '').trim().slice(0, 20))
-    .filter(Boolean)
-    .slice(0, tops.length);
-  if (bottoms.length !== tops.length) {
-    throw new Error(`항목을 참가자 수(${tops.length}개)만큼 입력해 주세요.`);
-  }
+  if (bottoms.length < 2) throw new Error('사다리 항목은 2~10개가 필요해요.');
 
-  const n = tops.length;
+  const n = bottoms.length;
+  const tops = Array.from({ length: n }, (_, i) => String(i + 1));
   const rows = Math.max(8, Math.min(16, n * 3 + 2));
   const bridges = [];
   for (let r = 0; r < rows; r += 1) {
@@ -124,7 +116,6 @@ export function buildLadderResult(entries, exits) {
       row.push(place);
       prev = place;
     }
-    // Ensure at least one bridge every few rows for visual interest
     if (!row.some(Boolean) && n > 1) {
       row[cryptoRandomInt(n - 1)] = true;
     }
@@ -154,6 +145,34 @@ export function buildLadderResult(entries, exits) {
     mapping,
     paths,
   };
+}
+
+/**
+ * Orthogonal polyline for one start column (vertical + horizontal only).
+ * geom: { padX, padY, gapX, gapY, height }
+ */
+export function ladderPathPoints(startCol, payload, geom) {
+  const n = payload.exits?.length || payload.entries?.length || 0;
+  const rows = payload.rows || 0;
+  const bridges = payload.bridges || [];
+  const { padX, padY, gapX, gapY, height } = geom;
+  const pts = [];
+  let col = startCol;
+  const xOf = (c) => padX + c * gapX;
+  pts.push({ x: xOf(col), y: padY });
+  for (let r = 0; r < rows; r += 1) {
+    const y = padY + (r + 0.5) * gapY;
+    pts.push({ x: xOf(col), y });
+    if (col > 0 && bridges[r]?.[col - 1]) {
+      col -= 1;
+      pts.push({ x: xOf(col), y });
+    } else if (col < n - 1 && bridges[r]?.[col]) {
+      col += 1;
+      pts.push({ x: xOf(col), y });
+    }
+  }
+  pts.push({ x: xOf(col), y: height - padY });
+  return { points: pts, endCol: col };
 }
 
 export function parseGamePayload(body) {

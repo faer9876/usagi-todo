@@ -863,6 +863,11 @@ app.put('/todos', requireAuth, (req, res) => {
     `insert into user_todos (user_id, payload, updated_at) values (?, ?, ?)
      on conflict(user_id) do update set payload = excluded.payload, updated_at = excluded.updated_at`
   ).run(req.user.id, payload, at);
+  try {
+    pushApi.kickUser?.(req.user.id);
+  } catch {
+    /* ignore */
+  }
   res.json({ ok: true, updated_at: at, todos: list });
 });
 
@@ -1136,6 +1141,6 @@ app.use('/appearance', express.static(APPEARANCE_DIR, { index: false, redirect: 
 
 server.listen(PORT, HOST, () => {
   console.log(`[usagi-chat] listening on http://${HOST}:${PORT}`);
-  pushApi.startWorker(30 * 1000);
+  pushApi.startWorker(15 * 1000);
   console.log('[usagi-chat] push reminder worker started');
 });

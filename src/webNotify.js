@@ -132,6 +132,12 @@ export async function setupWebPush() {
     if (!reg?.pushManager) {
       return { ok: false, reason: 'no-push-manager' };
     }
+    try {
+      await reg.update();
+    } catch {
+      /* ignore */
+    }
+    await navigator.serviceWorker.ready;
 
     const publicKey = await fetchVapidPublicKey();
     let subscription = await reg.pushManager.getSubscription();

@@ -132,24 +132,24 @@ export function initChatUi({
   /** peer_id -> unread message count from that person */
   const unreadByPeer = new Map();
 
-  function unreadPeopleCount() {
+  function unreadMessageCount() {
     let n = 0;
     for (const count of unreadByPeer.values()) {
-      if (count > 0) n += 1;
+      n += Number(count) || 0;
     }
     return n;
   }
 
   function updateUnreadBadge() {
-    const people = unreadPeopleCount();
+    const total = unreadMessageCount();
     if (els.unreadBadge) {
-      els.unreadBadge.textContent = String(people > 99 ? '99+' : people);
-      els.unreadBadge.classList.toggle('is-on', people > 0);
-      els.unreadBadge.setAttribute('aria-hidden', people > 0 ? 'false' : 'true');
+      els.unreadBadge.textContent = String(total > 99 ? '99+' : total);
+      els.unreadBadge.classList.toggle('is-on', total > 0);
+      els.unreadBadge.setAttribute('aria-hidden', total > 0 ? 'false' : 'true');
     }
-    els.openBtn?.setAttribute('aria-label', people > 0 ? `채팅 안읽음 ${people}` : '채팅');
+    els.openBtn?.setAttribute('aria-label', total > 0 ? `채팅 안읽음 ${total}` : '채팅');
     if (standaloneWindow && bridge?.setChatUnreadCount) {
-      bridge.setChatUnreadCount(people).catch?.(() => {});
+      bridge.setChatUnreadCount(total).catch?.(() => {});
     }
   }
 

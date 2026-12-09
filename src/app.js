@@ -54,7 +54,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.49';
+const APP_VERSION = '1.6.50';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -597,8 +597,8 @@ function filteredTodos() {
   }
 }
 
-/** due | missed | false — past reminders older than grace are missed (no notify). */
-const REMIND_CATCHUP_MS = 90 * 1000;
+/** due | missed | false — overdue beyond catch-up is cleared without notify. */
+const REMIND_CATCHUP_MS = 7 * 24 * 60 * 60 * 1000;
 
 function reminderDueState(remindAtIso, now = Date.now()) {
   const at = Date.parse(remindAtIso);
@@ -1506,10 +1506,14 @@ function startWebReminderLoop() {
     checkWebReminders().catch(() => {});
   }, 30 * 1000);
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) {
-      checkWebReminders().catch(() => {});
-      setupWebPush().catch(() => {});
-    }
+    if (document.hidden) return;
+    loadTodos()
+      .then(() => {
+        render();
+        return checkWebReminders();
+      })
+      .catch(() => {});
+    setupWebPush().catch(() => {});
   });
 }
 

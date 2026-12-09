@@ -9,8 +9,11 @@ const {
   isRepeatEnabled,
 } = require('../electron/recurrence.js');
 
-/** Deliver overdue reminders for up to 7 days (not only the 90s local grace). */
 const REMIND_PUSH_CATCHUP_MS = 7 * 24 * 60 * 60 * 1000;
+const PUBLIC_BASE =
+  process.env.USAGI_CHAT_TODO_PUBLIC_BASE ||
+  process.env.USAGI_CHAT_PUBLIC_BASE?.replace(/\/usagi-chat\/?$/, '/usagi-todo') ||
+  'https://ybkim.anymate.co.kr/usagi-todo';
 
 function loadOrCreateVapid(dataDir) {
   const vapidPath = path.join(dataDir, 'vapid.json');
@@ -58,6 +61,17 @@ function ensurePushTables(db) {
       sent_at text not null,
       primary key (user_id, todo_id, remind_at)
     );
+
+    create table if not exists scheduled_reminders (
+      user_id text not null,
+      todo_id text not null,
+      remind_at text not null,
+      title text not null default '',
+      updated_at text not null,
+      primary key (user_id, todo_id)
+    );
+    create index if not exists scheduled_reminders_due_idx
+      on scheduled_reminders(remind_at);
   `);
 }
 
@@ -124,10 +138,56 @@ function initPushReminders({ db, dataDir, nowIso }) {
     `insert or ignore into push_reminder_log (user_id, todo_id, remind_at, sent_at)
      values (?, ?, ?, ?)`
   );
+  const clearSchedules = db.prepare('delete from scheduled_reminders where user_id = ?');
+  const upsertSchedule = db.prepare(`
+    insert into scheduled_reminders (user_id, todo_id, remind_at, title, updated_at)
+    values (@user_id, @todo_id, @remind_at, @title, @updated_at)
+    on conflict(user_id, todo_id) do update set
+      remind_at = excluded.remind_at,
+      title = excluded.title,
+      updated_at = excluded.updated_at
+  `);
+  const dueSchedules = db.prepare(
+    `select user_id, todo_id, remind_at, title from scheduled_reminders
+     where remind_at <= ? order by remind_at asc`
+  );
+
+  function syncSchedulesForUser(userId, todos) {
+    const at = nowIso();
+    const tx = db.transaction(() => {
+      clearSchedules.run(userId);
+      for (const todo of todos || []) {
+        if (!todo?.id || !todo.remindAt || todo.done) continue;
+        if (!isRepeatEnabled(todo.repeat) && todo.notified) continue;
+        upsertSchedule.run({
+          user_id: userId,
+          todo_id: String(todo.id),
+          remind_at: String(todo.remindAt),
+          title: String(todo.title || '일정 알림').slice(0, 120),
+          updated_at: at,
+        });
+      }
+    });
+    tx();
+  }
+
+  function notificationPayload({ title, body, tag, todoId }) {
+    const base = String(PUBLIC_BASE).replace(/\/$/, '');
+    return {
+      type: 'todo-remind',
+      title: title || 'Usagi Todo',
+      body: body || '일정 알림',
+      tag: tag || `todo-${todoId || Date.now()}`,
+      url: `${base}/`,
+      icon: `${base}/assets/pwa/icon-192.png`,
+      badge: `${base}/assets/pwa/icon-192.png`,
+      todo_id: todoId || null,
+    };
+  }
 
   async function sendToUser(userId, payload) {
     const devices = listDevices.all(userId);
-    if (!devices.length) return { sent: 0, removed: 0 };
+    if (!devices.length) return { sent: 0, removed: 0, devices: 0 };
     let sent = 0;
     let removed = 0;
     const body = JSON.stringify(payload);
@@ -142,17 +202,19 @@ function initPushReminders({ db, dataDir, nowIso }) {
           urgency: 'high',
         });
         sent += 1;
+        console.log('[push ok]', userId.slice(0, 8), device.platform, payload.tag);
       } catch (err) {
         const status = err?.statusCode || err?.status;
         if (status === 404 || status === 410) {
           deleteByEndpoint.run(device.endpoint);
           removed += 1;
+          console.warn('[push gone]', status, device.endpoint.slice(0, 48));
         } else {
           console.error('[push send]', status || err?.message || err);
         }
       }
     }
-    return { sent, removed };
+    return { sent, removed, devices: devices.length };
   }
 
   async function processUserTodos(userId, todos, now) {
@@ -166,7 +228,6 @@ function initPushReminders({ db, dataDir, nowIso }) {
       const at = Date.parse(todo.remindAt);
       if (Number.isNaN(at) || at > now) continue;
       if (now - at > REMIND_PUSH_CATCHUP_MS) {
-        // Too old: clear without notifying
         advanceReminderAfterFire(todo, now);
         changed = true;
         continue;
@@ -174,29 +235,40 @@ function initPushReminders({ db, dataDir, nowIso }) {
 
       const already = hasPushLog.get(userId, String(todo.id), String(todo.remindAt));
       if (!already) {
-        if (!listDevices.all(userId).length) continue; // wait until a device is registered
-        const result = await sendToUser(userId, {
-          type: 'todo-remind',
-          title: 'Usagi Todo',
-          body: todo.title || '일정 알림',
-          tag: `todo-${todo.id}`,
-          url: '/usagi-todo/',
-          todo_id: todo.id,
-        });
-        if (result.sent === 0) continue; // transient failure — retry next tick
+        if (!listDevices.all(userId).length) continue;
+        const result = await sendToUser(
+          userId,
+          notificationPayload({
+            title: 'Usagi Todo',
+            body: todo.title || '일정 알림',
+            tag: `todo-${todo.id}`,
+            todoId: todo.id,
+          })
+        );
+        if (result.sent === 0) continue;
         insertPushLog.run(userId, String(todo.id), String(todo.remindAt), nowIso());
       }
 
       advanceReminderAfterFire(todo, now);
       changed = true;
     }
+    if (changed) syncSchedulesForUser(userId, todos);
     return changed;
   }
 
   async function tickReminders() {
     const now = Date.now();
-    const rows = listTodoRows.all();
-    for (const row of rows) {
+    const nowIsoStr = new Date(now).toISOString();
+    // Prefer schedule index, then fall back to full todo scan
+    const due = dueSchedules.all(nowIsoStr);
+    const touchedUsers = new Set(due.map((d) => d.user_id));
+    if (!touchedUsers.size) {
+      for (const row of listTodoRows.all()) touchedUsers.add(row.user_id);
+    }
+
+    for (const userId of touchedUsers) {
+      const row = db.prepare('select payload from user_todos where user_id = ?').get(userId);
+      if (!row) continue;
       let todos;
       try {
         const parsed = JSON.parse(row.payload || '[]');
@@ -204,18 +276,19 @@ function initPushReminders({ db, dataDir, nowIso }) {
       } catch {
         continue;
       }
-      const changed = await processUserTodos(row.user_id, todos, now);
+      const changed = await processUserTodos(userId, todos, now);
       if (changed) {
         try {
-          saveTodos.run(row.user_id, JSON.stringify(todos), nowIso());
+          saveTodos.run(userId, JSON.stringify(todos), nowIso());
         } catch (err) {
           console.error('[push todos save]', err?.message || err);
         }
+      } else {
+        syncSchedulesForUser(userId, todos);
       }
     }
   }
 
-  /** Run soon after a todos PUT so near-term alarms are not missed. */
   function kickUser(userId) {
     setTimeout(() => {
       const row = db.prepare('select payload from user_todos where user_id = ?').get(userId);
@@ -227,17 +300,36 @@ function initPushReminders({ db, dataDir, nowIso }) {
       } catch {
         return;
       }
+      syncSchedulesForUser(userId, todos);
       processUserTodos(userId, todos, Date.now())
         .then((changed) => {
-          if (changed) {
-            saveTodos.run(userId, JSON.stringify(todos), nowIso());
-          }
+          if (changed) saveTodos.run(userId, JSON.stringify(todos), nowIso());
         })
         .catch((err) => console.error('[push kick]', err?.message || err));
-    }, 250);
+    }, 200);
+  }
+
+  async function sendTestToUser(userId, body) {
+    return sendToUser(
+      userId,
+      notificationPayload({
+        title: 'Usagi Todo',
+        body: body || '서버 푸시 테스트 (앱 종료 후에도 와야 정상)',
+        tag: `push-test-${Date.now()}`,
+      })
+    );
   }
 
   function startWorker(intervalMs = 15 * 1000) {
+    // Rebuild schedules once at boot
+    for (const row of listTodoRows.all()) {
+      try {
+        const parsed = JSON.parse(row.payload || '[]');
+        syncSchedulesForUser(row.user_id, Array.isArray(parsed) ? parsed : []);
+      } catch {
+        /* ignore */
+      }
+    }
     const run = () => {
       tickReminders().catch((err) => console.error('[push tick]', err?.message || err));
     };
@@ -250,8 +342,10 @@ function initPushReminders({ db, dataDir, nowIso }) {
     upsertDevice,
     deleteDevice,
     sendToUser,
+    sendTestToUser,
     startWorker,
     kickUser,
+    syncSchedulesForUser,
   };
 }
 

@@ -114,17 +114,20 @@ async function postPushSubscription(subscription, device) {
   return data;
 }
 
-/** Register this device for server Web Push (alarms while app closed). */
-export async function setupWebPush() {
+/**
+ * Register this device for server Web Push.
+ * Pass { forceResign: true } from a user gesture (알림 테스트) to refresh the APNs token.
+ */
+export async function setupWebPush({ forceResign = false } = {}) {
   if (!isWebPushSupported()) {
     return { ok: false, reason: 'unsupported' };
   }
   if (!getToken()) {
     return { ok: false, reason: 'no-token' };
   }
-  if (pushSetupPromise) return pushSetupPromise;
+  if (pushSetupPromise && !forceResign) return pushSetupPromise;
 
-  pushSetupPromise = (async () => {
+  const run = async () => {
     const perm = await ensureNotifyPermission();
     if (!perm.ok) return perm;
 
@@ -141,6 +144,14 @@ export async function setupWebPush() {
 
     const publicKey = await fetchVapidPublicKey();
     let subscription = await reg.pushManager.getSubscription();
+    if (forceResign && subscription) {
+      try {
+        await subscription.unsubscribe();
+      } catch {
+        /* ignore */
+      }
+      subscription = null;
+    }
     if (!subscription) {
       subscription = await reg.pushManager.subscribe({
         userVisibleOnly: true,
@@ -150,7 +161,18 @@ export async function setupWebPush() {
 
     await postPushSubscription(subscription, collectDeviceInfo());
     return { ok: true, endpoint: subscription.endpoint };
-  })()
+  };
+
+  if (forceResign) {
+    try {
+      return await run();
+    } catch (err) {
+      console.error('[web push setup]', err);
+      return { ok: false, reason: 'setup-failed', error: err };
+    }
+  }
+
+  pushSetupPromise = run()
     .catch((err) => {
       console.error('[web push setup]', err);
       return { ok: false, reason: 'setup-failed', error: err };
@@ -160,6 +182,26 @@ export async function setupWebPush() {
     });
 
   return pushSetupPromise;
+}
+
+/** Ask the server to send a real Web Push (verifies closed-app delivery). */
+export async function requestServerPushTest(body) {
+  const token = getToken();
+  if (!token) return { ok: false, reason: 'no-token' };
+  const base = getChatBaseUrl();
+  const res = await fetch(`${base}/push/test`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ body: body || '' }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    return { ok: false, reason: data.error || `HTTP ${res.status}`, ...data };
+  }
+  return { ok: true, ...data };
 }
 
 export async function showWebNotification(title, body = '', meta = {}) {

@@ -827,6 +827,27 @@ app.delete('/push/subscribe', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 
+app.post('/push/test', requireAuth, async (req, res) => {
+  try {
+    const body = String(req.body?.body || '').trim() || '서버 푸시 테스트 (앱을 종료한 뒤에도 와야 정상)';
+    const result = await pushApi.sendTestToUser(req.user.id, body);
+    if (!result.devices) {
+      res.status(400).json({
+        error: '등록된 기기가 없어요. 홈 화면 앱에서 알림을 허용한 뒤 다시 시도해 주세요.',
+        ...result,
+      });
+      return;
+    }
+    if (!result.sent) {
+      res.status(502).json({ error: '푸시 전송 실패', ...result });
+      return;
+    }
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(500).json({ error: err?.message || 'push test failed' });
+  }
+});
+
 app.get('/todos', requireAuth, (req, res) => {
   const row = db.prepare('select payload, updated_at from user_todos where user_id = ?').get(req.user.id);
   let todos = [];
@@ -864,6 +885,7 @@ app.put('/todos', requireAuth, (req, res) => {
      on conflict(user_id) do update set payload = excluded.payload, updated_at = excluded.updated_at`
   ).run(req.user.id, payload, at);
   try {
+    pushApi.syncSchedulesForUser?.(req.user.id, list);
     pushApi.kickUser?.(req.user.id);
   } catch {
     /* ignore */

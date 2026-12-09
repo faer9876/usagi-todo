@@ -38,6 +38,7 @@ import {
   registerNotifyServiceWorker,
   showWebNotification,
   setupWebPush,
+  requestServerPushTest,
 } from './webNotify.js';
 
 const api = window.usagiTodo;
@@ -54,7 +55,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.50';
+const APP_VERSION = '1.6.51';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -1886,15 +1887,24 @@ async function init() {
       alert(tip);
       return;
     }
-    const push = await setupWebPush();
-    const result = await showWebNotification('뿌릿! 야하~', '모바일 알림 테스트');
-    if (!result?.ok) {
-      alert('알림 표시에 실패했어요. 홈 화면 앱으로 다시 열어 보세요.');
+    // Must run from tap gesture on iOS to (re)bind APNs push subscription.
+    const push = await setupWebPush({ forceResign: true });
+    if (!push?.ok) {
+      alert(
+        push?.reason === 'unsupported'
+          ? '이 기기/브라우저는 백그라운드 푸시를 지원하지 않아요. 홈 화면 앱으로 열어 주세요.'
+          : '푸시 기기 등록에 실패했어요. 홈 화면 앱에서 알림 허용 후 다시 시도해 주세요.'
+      );
       return;
     }
-    if (push?.ok) {
-      alert('알림 테스트 완료. 이 기기 정보가 저장되어 앱을 닫아도 일정 알람이 옵니다.');
+    const serverPush = await requestServerPushTest('서버 푸시 테스트 — 앱을 완전히 종료해도 이 알림이 와야 정상');
+    if (!serverPush?.ok) {
+      alert(serverPush?.reason || '서버 푸시 전송 실패');
+      return;
     }
+    alert(
+      `서버 푸시를 ${serverPush.sent}대에 보냈어요.\n앱을 쓸어올려 완전히 종료한 뒤에도 알림이 오는지 확인해 주세요.`
+    );
   });
 
   if (api?.onTodosChanged) {

@@ -181,47 +181,33 @@ function initPushReminders({ db, dataDir, nowIso }) {
     todoId,
     peerId,
     type = 'todo-remind',
-    mutable = false,
   }) {
     const base = String(PUBLIC_BASE).replace(/\/$/, '');
     const navigate = `${base}/`;
     const icon = `${base}/assets/pwa/icon-192.png`;
     const kind = type || 'todo-remind';
+    const notifTitle = String(title || 'Usagi Todo').slice(0, 80) || 'Usagi Todo';
+    const notifBody = String(
+      body || (kind === 'chat' ? '새 메시지' : '일정 알림')
+    ).slice(0, 180);
     const notifTag =
       tag ||
       (kind === 'chat' && peerId ? `chat-${peerId}` : `todo-${todoId || Date.now()}`);
-    // Declarative Web Push (Safari/iOS 18.4+).
-    // Chat uses mutable:true so the SW can suppress when the app is already visible.
+    // Declarative Web Push (Safari/iOS): ONLY documented notification fields.
+    // Extra keys (renotify, nested data, mutable-inside) make WebKit drop the
+    // whole message when web_push:8030 is present — APNs still returns 201.
     return {
       web_push: 8030,
       notification: {
-        title: title || 'Usagi Todo',
+        title: notifTitle,
         lang: 'ko',
         dir: 'ltr',
-        body: body || (kind === 'chat' ? '새 메시지' : '일정 알림'),
+        body: notifBody,
         navigate,
         icon,
-        tag: notifTag,
+        tag: String(notifTag).slice(0, 64),
         silent: false,
-        renotify: true,
-        mutable: Boolean(mutable),
-        data: {
-          type: kind,
-          todo_id: todoId || null,
-          peer_id: peerId || null,
-          url: navigate,
-        },
       },
-      // classic fallback fields for older SW handlers
-      type: kind,
-      title: title || 'Usagi Todo',
-      body: body || (kind === 'chat' ? '새 메시지' : '일정 알림'),
-      tag: notifTag,
-      url: navigate,
-      icon,
-      badge: icon,
-      todo_id: todoId || null,
-      peer_id: peerId || null,
     };
   }
 
@@ -247,7 +233,6 @@ function initPushReminders({ db, dataDir, nowIso }) {
         body: body || '새 메시지',
         peerId: peerId || null,
         type: 'chat',
-        mutable: true,
         tag: peerId ? `chat-${peerId}` : `chat-${Date.now()}`,
       })
     );
@@ -266,8 +251,12 @@ function initPushReminders({ db, dataDir, nowIso }) {
       };
       try {
         await webpush.sendNotification(subscription, body, {
-          TTL: 60 * 60 * 12,
+          TTL: 60 * 60 * 24,
           urgency: 'high',
+          headers: {
+            'apns-push-type': 'alert',
+            'apns-priority': '10',
+          },
         });
         sent += 1;
         console.log(

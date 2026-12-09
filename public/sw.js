@@ -1,5 +1,5 @@
-/* Usagi Todo service worker — classic + Declarative Web Push */
-const SW_VERSION = 'usagi-sw-v6-chat-push';
+/* Usagi Todo service worker — classic fallback (declarative is shown by iOS/OS) */
+const SW_VERSION = 'usagi-sw-v7-declarative-clean';
 
 function assetUrl(rel) {
   try {
@@ -7,11 +7,6 @@ function assetUrl(rel) {
   } catch {
     return rel;
   }
-}
-
-async function hasVisibleClient() {
-  const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-  return all.some((c) => c.visibilityState === 'visible');
 }
 
 self.addEventListener('install', (event) => {
@@ -36,45 +31,29 @@ self.addEventListener('push', (event) => {
         }
       }
 
-      const pushType =
-        data?.notification?.data?.type || data?.type || data?.notification?.tag || '';
-      const isChat =
-        pushType === 'chat' ||
-        String(data?.notification?.tag || data?.tag || '').startsWith('chat-');
-
-      // App already visible: local/Electron notify handles chat; skip duplicate push UI.
-      if (isChat && (await hasVisibleClient())) {
+      // Immutable Declarative Web Push is displayed by the OS; event.data may be null.
+      // If we still got JSON without web_push (classic), show it here.
+      if (data && data.web_push === 8030) {
         return;
       }
 
-      // Declarative payload (also works as classic when OS doesn't parse it)
-      if (data && data.web_push === 8030 && data.notification) {
-        const n = data.notification;
-        await self.registration.showNotification(n.title || 'Usagi Todo', {
-          body: n.body || '알림',
-          icon: n.icon || assetUrl('assets/pwa/icon-192.png'),
-          badge: n.badge || n.icon || assetUrl('assets/pwa/icon-192.png'),
-          tag: n.tag || `usagi-${Date.now()}`,
-          renotify: n.renotify !== false,
-          silent: Boolean(n.silent),
-          data: {
-            url: n.navigate || data.url || self.registration.scope,
-            ...(n.data || {}),
-          },
-        });
-        return;
-      }
+      const title = data.title || data.notification?.title || 'Usagi Todo';
+      const body = data.body || data.notification?.body || '알림';
+      const icon =
+        data.icon || data.notification?.icon || assetUrl('assets/pwa/icon-192.png');
+      const tag = data.tag || data.notification?.tag || `usagi-${Date.now()}`;
+      const navigate =
+        data.url || data.notification?.navigate || self.registration.scope;
 
-      const title = data.title || 'Usagi Todo';
       await self.registration.showNotification(title, {
-        body: data.body || '알림',
-        icon: data.icon || assetUrl('assets/pwa/icon-192.png'),
-        badge: data.badge || data.icon || assetUrl('assets/pwa/icon-192.png'),
-        tag: data.tag || `usagi-${Date.now()}`,
+        body,
+        icon,
+        badge: icon,
+        tag,
         renotify: true,
         data: {
-          url: data.url || self.registration.scope,
-          peer_id: data.peer_id || data.notification?.data?.peer_id || null,
+          url: navigate,
+          peer_id: data.peer_id || null,
           todo_id: data.todo_id || null,
           type: data.type || 'push',
         },

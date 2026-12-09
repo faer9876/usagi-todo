@@ -608,6 +608,60 @@ export function initChatUi({
     else li.insertBefore(next, li.firstChild);
   }
 
+  let imageLightbox = null;
+
+  function ensureImageLightbox() {
+    if (imageLightbox?.isConnected) return imageLightbox;
+    const root = document.createElement('div');
+    root.id = 'chatImageLightbox';
+    root.className = 'chat-image-lightbox';
+    root.hidden = true;
+    root.innerHTML = `
+      <button type="button" class="chat-image-lightbox-close" aria-label="닫기">×</button>
+      <img class="chat-image-lightbox-img" alt="" />
+    `;
+    const img = root.querySelector('.chat-image-lightbox-img');
+    const closeBtn = root.querySelector('.chat-image-lightbox-close');
+    const close = () => {
+      root.hidden = true;
+      if (img) img.removeAttribute('src');
+      document.body.classList.remove('chat-lightbox-open');
+    };
+    closeBtn?.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      close();
+    });
+    root.addEventListener('click', (ev) => {
+      if (ev.target === root) close();
+    });
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape' && !root.hidden) close();
+    });
+    // Basic pinch/drag friendly: allow pan-zoom via browser on the image itself
+    let lastTap = 0;
+    img?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const now = Date.now();
+      if (now - lastTap < 320) close();
+      lastTap = now;
+    });
+    document.body.appendChild(root);
+    imageLightbox = { root, img, close, isConnected: true };
+    return imageLightbox;
+  }
+
+  function openImageLightbox(src, alt = '') {
+    if (!src) return;
+    const box = ensureImageLightbox();
+    if (box.img) {
+      box.img.src = src;
+      box.img.alt = alt || 'image';
+    }
+    box.root.hidden = false;
+    document.body.classList.add('chat-lightbox-open');
+  }
+
   function appendMessage(msg, mine) {
     if (!els.messages || !msg) return;
     if (els.messages.querySelector(`[data-id="${msg.id}"]`)) return;
@@ -624,9 +678,25 @@ export function initChatUi({
       li.appendChild(img);
     } else if (msg.kind === 'image' && msg.file?.url) {
       const img = document.createElement('img');
-      img.src = resolveMediaUrl(msg.file.url);
+      const src = resolveMediaUrl(msg.file.url);
+      img.src = src;
       img.alt = msg.file.name || 'image';
       img.className = 'chat-media-img';
+      img.loading = 'lazy';
+      img.setAttribute('role', 'button');
+      img.tabIndex = 0;
+      img.title = '탭해서 확대';
+      const open = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        openImageLightbox(src, img.alt);
+      };
+      img.addEventListener('click', open);
+      img.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          open(ev);
+        }
+      });
       li.appendChild(img);
     } else if ((msg.kind === 'file' || msg.kind === 'voice') && msg.file?.url) {
       if (msg.kind === 'voice') {

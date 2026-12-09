@@ -800,7 +800,7 @@ app.post('/push/subscribe', requireAuth, (req, res) => {
   }
   const device = req.body?.device || {};
   const at = nowIso();
-  pushApi.upsertDevice.run({
+  const row = {
     endpoint,
     user_id: req.user.id,
     p256dh,
@@ -813,7 +813,9 @@ app.post('/push/subscribe', requireAuth, (req, res) => {
     created_at: at,
     updated_at: at,
     last_seen_at: at,
-  });
+  };
+  if (typeof pushApi.replaceUserDevice === 'function') pushApi.replaceUserDevice(row);
+  else pushApi.upsertDevice.run(row);
   res.json({ ok: true });
 });
 

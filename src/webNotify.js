@@ -143,7 +143,12 @@ export async function setupWebPush({ forceResign = false } = {}) {
     await navigator.serviceWorker.ready;
 
     const publicKey = await fetchVapidPublicKey();
-    let subscription = await reg.pushManager.getSubscription();
+    const appServerKey = urlBase64ToUint8Array(publicKey);
+    // Safari 18.4+: window.pushManager supports Declarative Web Push without SW.
+    const pushManager =
+      (typeof window !== 'undefined' && window.pushManager) || reg.pushManager;
+
+    let subscription = await pushManager.getSubscription();
     if (forceResign && subscription) {
       try {
         await subscription.unsubscribe();
@@ -153,10 +158,13 @@ export async function setupWebPush({ forceResign = false } = {}) {
       subscription = null;
     }
     if (!subscription) {
-      subscription = await reg.pushManager.subscribe({
+      subscription = await pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey),
+        applicationServerKey: appServerKey,
       });
+    }
+    if (!subscription?.endpoint) {
+      return { ok: false, reason: 'empty-endpoint' };
     }
 
     await postPushSubscription(subscription, collectDeviceInfo());

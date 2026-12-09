@@ -126,6 +126,9 @@ function initPushReminders({ db, dataDir, nowIso }) {
   const deleteDevice = db.prepare('delete from push_devices where endpoint = ? and user_id = ?');
   const listDevices = db.prepare('select * from push_devices where user_id = ?');
   const deleteByEndpoint = db.prepare('delete from push_devices where endpoint = ?');
+  const deleteOtherDevices = db.prepare(
+    'delete from push_devices where user_id = ? and endpoint != ?'
+  );
   const listTodoRows = db.prepare('select user_id, payload from user_todos');
   const saveTodos = db.prepare(
     `insert into user_todos (user_id, payload, updated_at) values (?, ?, ?)
@@ -173,14 +176,38 @@ function initPushReminders({ db, dataDir, nowIso }) {
 
   function notificationPayload({ title, body, tag, todoId }) {
     const base = String(PUBLIC_BASE).replace(/\/$/, '');
+    const navigate = `${base}/`;
+    const icon = `${base}/assets/pwa/icon-192.png`;
+    // Declarative Web Push (Safari/iOS 18.4+): OS can show this without waking JS/SW.
+    // Older browsers ignore web_push and our SW still shows the same notification fields.
     return {
+      web_push: 8030,
+      mutable: false,
+      notification: {
+        title: title || 'Usagi Todo',
+        lang: 'ko',
+        dir: 'ltr',
+        body: body || '일정 알림',
+        navigate,
+        icon,
+        tag: tag || `todo-${todoId || Date.now()}`,
+        silent: false,
+        renotify: true,
+        mutable: false,
+        data: {
+          type: 'todo-remind',
+          todo_id: todoId || null,
+          url: navigate,
+        },
+      },
+      // classic fallback fields for older SW handlers
       type: 'todo-remind',
       title: title || 'Usagi Todo',
       body: body || '일정 알림',
       tag: tag || `todo-${todoId || Date.now()}`,
-      url: `${base}/`,
-      icon: `${base}/assets/pwa/icon-192.png`,
-      badge: `${base}/assets/pwa/icon-192.png`,
+      url: navigate,
+      icon,
+      badge: icon,
       todo_id: todoId || null,
     };
   }
@@ -202,7 +229,12 @@ function initPushReminders({ db, dataDir, nowIso }) {
           urgency: 'high',
         });
         sent += 1;
-        console.log('[push ok]', userId.slice(0, 8), device.platform, payload.tag);
+        console.log(
+          '[push ok]',
+          userId.slice(0, 8),
+          device.platform,
+          payload.notification?.tag || payload.tag
+        );
       } catch (err) {
         const status = err?.statusCode || err?.status;
         if (status === 404 || status === 410) {
@@ -337,9 +369,19 @@ function initPushReminders({ db, dataDir, nowIso }) {
     return setInterval(run, intervalMs);
   }
 
+  function replaceUserDevice(row) {
+    const tx = db.transaction(() => {
+      upsertDevice.run(row);
+      // Keep only the latest endpoint per user — stale Apple endpoints often 201 with no UI.
+      deleteOtherDevices.run(row.user_id, row.endpoint);
+    });
+    tx();
+  }
+
   return {
     vapidPublicKey: vapid.publicKey,
     upsertDevice,
+    replaceUserDevice,
     deleteDevice,
     sendToUser,
     sendTestToUser,

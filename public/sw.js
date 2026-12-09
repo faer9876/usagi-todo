@@ -1,5 +1,5 @@
-/* Usagi Todo service worker — local + Web Push notifications */
-const SW_VERSION = 'usagi-sw-v4-push';
+/* Usagi Todo service worker — classic + Declarative Web Push */
+const SW_VERSION = 'usagi-sw-v5-declarative';
 
 function assetUrl(rel) {
   try {
@@ -18,7 +18,6 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('push', (event) => {
-  // Must show a visible notification immediately (iOS revokes permission otherwise).
   event.waitUntil(
     (async () => {
       let data = {};
@@ -31,13 +30,30 @@ self.addEventListener('push', (event) => {
           data = {};
         }
       }
+
+      // Declarative payload (also works as classic when OS doesn't parse it)
+      if (data && data.web_push === 8030 && data.notification) {
+        const n = data.notification;
+        await self.registration.showNotification(n.title || 'Usagi Todo', {
+          body: n.body || '알림',
+          icon: n.icon || assetUrl('assets/pwa/icon-192.png'),
+          badge: n.badge || n.icon || assetUrl('assets/pwa/icon-192.png'),
+          tag: n.tag || `usagi-${Date.now()}`,
+          renotify: n.renotify !== false,
+          silent: Boolean(n.silent),
+          data: {
+            url: n.navigate || data.url || self.registration.scope,
+            ...(n.data || {}),
+          },
+        });
+        return;
+      }
+
       const title = data.title || 'Usagi Todo';
-      const icon = data.icon || assetUrl('assets/pwa/icon-192.png');
-      const badge = data.badge || icon;
       await self.registration.showNotification(title, {
         body: data.body || '알림',
-        icon,
-        badge,
+        icon: data.icon || assetUrl('assets/pwa/icon-192.png'),
+        badge: data.badge || data.icon || assetUrl('assets/pwa/icon-192.png'),
         tag: data.tag || `usagi-${Date.now()}`,
         renotify: true,
         data: {

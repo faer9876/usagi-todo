@@ -190,12 +190,12 @@ function initPushReminders({ db, dataDir, nowIso }) {
     const notifBody = String(
       body || (kind === 'chat' ? '새 메시지' : '일정 알림')
     ).slice(0, 180);
-    const notifTag =
+    const notifTag = String(
       tag ||
-      (kind === 'chat' && peerId ? `chat-${peerId}` : `todo-${todoId || Date.now()}`);
-    // Declarative Web Push (Safari/iOS): ONLY documented notification fields.
-    // Extra keys (renotify, nested data, mutable-inside) make WebKit drop the
-    // whole message when web_push:8030 is present — APNs still returns 201.
+        (kind === 'chat' && peerId ? `chat-${peerId}` : `todo-${todoId || Date.now()}`)
+    ).slice(0, 64);
+    // Classic Web Push JSON for the service worker (always showNotification).
+    // Plus a clean Declarative block for iOS 18.4+ OS-level display.
     return {
       web_push: 8030,
       notification: {
@@ -205,9 +205,18 @@ function initPushReminders({ db, dataDir, nowIso }) {
         body: notifBody,
         navigate,
         icon,
-        tag: String(notifTag).slice(0, 64),
+        tag: notifTag,
         silent: false,
       },
+      type: kind,
+      title: notifTitle,
+      body: notifBody,
+      tag: notifTag,
+      url: navigate,
+      icon,
+      badge: icon,
+      todo_id: todoId || null,
+      peer_id: peerId || null,
     };
   }
 
@@ -253,10 +262,6 @@ function initPushReminders({ db, dataDir, nowIso }) {
         await webpush.sendNotification(subscription, body, {
           TTL: 60 * 60 * 24,
           urgency: 'high',
-          headers: {
-            'apns-push-type': 'alert',
-            'apns-priority': '10',
-          },
         });
         sent += 1;
         console.log(
@@ -267,7 +272,8 @@ function initPushReminders({ db, dataDir, nowIso }) {
         );
       } catch (err) {
         const status = err?.statusCode || err?.status;
-        if (status === 404 || status === 410) {
+        // Apple may return 400/403 for permanently dead web-push subscriptions.
+        if (status === 404 || status === 410 || status === 400 || status === 403) {
           deleteByEndpoint.run(device.endpoint);
           removed += 1;
           console.warn('[push gone]', status, device.endpoint.slice(0, 48));

@@ -144,19 +144,26 @@ export async function setupWebPush({ forceResign = false } = {}) {
 
     const publicKey = await fetchVapidPublicKey();
     const appServerKey = urlBase64ToUint8Array(publicKey);
-    // Safari 18.4+: window.pushManager supports Declarative Web Push without SW.
-    const pushManager =
-      (typeof window !== 'undefined' && window.pushManager) || reg.pushManager;
+    // Bind subscription to the service worker PushManager (not window.pushManager).
+    // window.pushManager can create a token the SW never handles → 201 with no UI.
+    const pushManager = reg.pushManager;
+    const managers = [reg.pushManager];
+    if (typeof window !== 'undefined' && window.pushManager) {
+      managers.push(window.pushManager);
+    }
+
+    if (forceResign) {
+      for (const pm of managers) {
+        try {
+          const existing = await pm.getSubscription();
+          if (existing) await existing.unsubscribe();
+        } catch {
+          /* ignore */
+        }
+      }
+    }
 
     let subscription = await pushManager.getSubscription();
-    if (forceResign && subscription) {
-      try {
-        await subscription.unsubscribe();
-      } catch {
-        /* ignore */
-      }
-      subscription = null;
-    }
     if (!subscription) {
       subscription = await pushManager.subscribe({
         userVisibleOnly: true,
@@ -167,8 +174,15 @@ export async function setupWebPush({ forceResign = false } = {}) {
       return { ok: false, reason: 'empty-endpoint' };
     }
 
-    await postPushSubscription(subscription, collectDeviceInfo());
-    return { ok: true, endpoint: subscription.endpoint };
+    const device = collectDeviceInfo();
+    await postPushSubscription(subscription, device);
+    return {
+      ok: true,
+      endpoint: subscription.endpoint,
+      standalone: device.standalone,
+      platform: device.platform,
+      permission: Notification.permission,
+    };
   };
 
   if (forceResign) {

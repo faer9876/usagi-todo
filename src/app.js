@@ -55,7 +55,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.54';
+const APP_VERSION = '1.6.55';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -1897,15 +1897,22 @@ async function init() {
       );
       return;
     }
+    if (!push.standalone) {
+      alert(
+        'Safari 탭에서는 iOS 푸시가 동작하지 않아요.\n홈 화면 아이콘으로 연 뒤 다시 눌러 주세요.'
+      );
+      return;
+    }
     const serverPush = await requestServerPushTest(
-      '서버 푸시 테스트 — 지금 알림이 안 뜨면 iOS 설정>알림에서 Usagi Todo를 허용했는지 확인해 주세요'
+      '서버 푸시 테스트 — 앱을 완전히 종료한 뒤에도 와야 정상'
     );
     if (!serverPush?.ok) {
       alert(serverPush?.reason || '서버 푸시 전송 실패');
       return;
     }
+    const ep = String(push.endpoint || '');
     alert(
-      `서버 푸시 전송 완료 (${serverPush.sent}건).\n잠시 후 알림이 와야 합니다.\n안 오면: 홈 화면 앱 삭제 후 다시 추가 → 알림 허용 → 이 버튼을 다시 눌러 주세요.`
+      `전송 ${serverPush.sent}건 / 권한 ${push.permission}\n엔드포인트 …${ep.slice(-18)}\n\n지금 알림이 안 오면:\n1) 설정 → 알림 → Usagi Todo 허용\n2) 집중모드가 막고 있는지 확인\n3) 홈 화면 앱 삭제 후 다시 추가 → 이 버튼`
     );
   });
 

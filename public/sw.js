@@ -1,5 +1,5 @@
-/* Usagi Todo service worker — classic fallback (declarative is shown by iOS/OS) */
-const SW_VERSION = 'usagi-sw-v7-declarative-clean';
+/* Usagi Todo service worker — always show a notification on push (iOS silent-push safe) */
+const SW_VERSION = 'usagi-sw-v8-always-show';
 
 function assetUrl(rel) {
   try {
@@ -18,6 +18,7 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('push', (event) => {
+  // Never return without showNotification — WebKit revokes after ~3 silent pushes.
   event.waitUntil(
     (async () => {
       let data = {};
@@ -31,19 +32,12 @@ self.addEventListener('push', (event) => {
         }
       }
 
-      // Immutable Declarative Web Push is displayed by the OS; event.data may be null.
-      // If we still got JSON without web_push (classic), show it here.
-      if (data && data.web_push === 8030) {
-        return;
-      }
-
-      const title = data.title || data.notification?.title || 'Usagi Todo';
-      const body = data.body || data.notification?.body || '알림';
-      const icon =
-        data.icon || data.notification?.icon || assetUrl('assets/pwa/icon-192.png');
-      const tag = data.tag || data.notification?.tag || `usagi-${Date.now()}`;
-      const navigate =
-        data.url || data.notification?.navigate || self.registration.scope;
+      const n = data.notification || {};
+      const title = data.title || n.title || 'Usagi Todo';
+      const body = data.body || n.body || '알림';
+      const icon = data.icon || n.icon || assetUrl('assets/pwa/icon-192.png');
+      const tag = data.tag || n.tag || `usagi-${Date.now()}`;
+      const navigate = data.url || n.navigate || self.registration.scope;
 
       await self.registration.showNotification(title, {
         body,
@@ -51,11 +45,12 @@ self.addEventListener('push', (event) => {
         badge: icon,
         tag,
         renotify: true,
+        silent: false,
         data: {
           url: navigate,
-          peer_id: data.peer_id || null,
-          todo_id: data.todo_id || null,
-          type: data.type || 'push',
+          peer_id: data.peer_id || n.data?.peer_id || null,
+          todo_id: data.todo_id || n.data?.todo_id || null,
+          type: data.type || n.data?.type || 'push',
         },
       });
     })()
@@ -94,9 +89,9 @@ self.addEventListener('message', (event) => {
     self.registration.showNotification(data.title || 'Usagi Todo', {
       body: data.body || '',
       icon: data.icon || assetUrl('assets/pwa/icon-192.png'),
-      badge: data.badge || assetUrl('assets/pwa/icon-192.png'),
-      tag: data.tag || 'usagi-todo',
-      renotify: Boolean(data.renotify),
+      badge: data.icon || assetUrl('assets/pwa/icon-192.png'),
+      tag: data.tag || `usagi-${Date.now()}`,
+      renotify: true,
       data: data.data || { url: self.registration.scope },
     })
   );

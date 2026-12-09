@@ -174,42 +174,83 @@ function initPushReminders({ db, dataDir, nowIso }) {
     tx();
   }
 
-  function notificationPayload({ title, body, tag, todoId }) {
+  function notificationPayload({
+    title,
+    body,
+    tag,
+    todoId,
+    peerId,
+    type = 'todo-remind',
+    mutable = false,
+  }) {
     const base = String(PUBLIC_BASE).replace(/\/$/, '');
     const navigate = `${base}/`;
     const icon = `${base}/assets/pwa/icon-192.png`;
-    // Declarative Web Push (Safari/iOS 18.4+): OS can show this without waking JS/SW.
-    // Older browsers ignore web_push and our SW still shows the same notification fields.
+    const kind = type || 'todo-remind';
+    const notifTag =
+      tag ||
+      (kind === 'chat' && peerId ? `chat-${peerId}` : `todo-${todoId || Date.now()}`);
+    // Declarative Web Push (Safari/iOS 18.4+).
+    // Chat uses mutable:true so the SW can suppress when the app is already visible.
     return {
       web_push: 8030,
-      mutable: false,
       notification: {
         title: title || 'Usagi Todo',
         lang: 'ko',
         dir: 'ltr',
-        body: body || '일정 알림',
+        body: body || (kind === 'chat' ? '새 메시지' : '일정 알림'),
         navigate,
         icon,
-        tag: tag || `todo-${todoId || Date.now()}`,
+        tag: notifTag,
         silent: false,
         renotify: true,
-        mutable: false,
+        mutable: Boolean(mutable),
         data: {
-          type: 'todo-remind',
+          type: kind,
           todo_id: todoId || null,
+          peer_id: peerId || null,
           url: navigate,
         },
       },
       // classic fallback fields for older SW handlers
-      type: 'todo-remind',
+      type: kind,
       title: title || 'Usagi Todo',
-      body: body || '일정 알림',
-      tag: tag || `todo-${todoId || Date.now()}`,
+      body: body || (kind === 'chat' ? '새 메시지' : '일정 알림'),
+      tag: notifTag,
       url: navigate,
       icon,
       badge: icon,
       todo_id: todoId || null,
+      peer_id: peerId || null,
     };
+  }
+
+  function chatPreviewBody(message) {
+    if (!message) return '새 메시지';
+    const kind = message.kind || 'text';
+    if (kind === 'text') return String(message.body || '').slice(0, 120) || '새 메시지';
+    if (kind === 'image') return '사진';
+    if (kind === 'file') return '파일';
+    if (kind === 'sticker') return '스티커';
+    if (kind === 'voice') return '음성';
+    if (kind === 'roulette') return '룰렛';
+    if (kind === 'ladder') return '사다리타기';
+    if (kind === 'poll') return '투표';
+    return kind;
+  }
+
+  async function sendChatToUser(userId, { title, body, peerId } = {}) {
+    return sendToUser(
+      userId,
+      notificationPayload({
+        title: title || '채팅',
+        body: body || '새 메시지',
+        peerId: peerId || null,
+        type: 'chat',
+        mutable: true,
+        tag: peerId ? `chat-${peerId}` : `chat-${Date.now()}`,
+      })
+    );
   }
 
   async function sendToUser(userId, payload) {
@@ -385,6 +426,8 @@ function initPushReminders({ db, dataDir, nowIso }) {
     deleteDevice,
     sendToUser,
     sendTestToUser,
+    sendChatToUser,
+    chatPreviewBody,
     startWorker,
     kickUser,
     syncSchedulesForUser,

@@ -447,6 +447,31 @@ function broadcast(event, payload, onlyUserIds = null) {
   }
 }
 
+/** Push chat to recipient devices even if another session (e.g. PC) is online. */
+function notifyChatPush(message) {
+  try {
+    const recipientId = message?.recipient_id;
+    const senderId = message?.sender_id;
+    if (!recipientId || !senderId || recipientId === senderId) return;
+    if (typeof pushApi.sendChatToUser !== 'function') return;
+    const sender = getProfileById(senderId);
+    const name = sender?.display_name || sender?.login_id || '채팅';
+    const body =
+      typeof pushApi.chatPreviewBody === 'function'
+        ? pushApi.chatPreviewBody(message)
+        : String(message?.body || '새 메시지').slice(0, 120);
+    pushApi
+      .sendChatToUser(recipientId, {
+        title: `채팅 · ${name}`,
+        body,
+        peerId: senderId,
+      })
+      .catch((err) => console.error('[chat push]', err?.message || err));
+  } catch (err) {
+    console.error('[chat push]', err?.message || err);
+  }
+}
+
 function setPresence(userId, online) {
   const at = nowIso();
   db.prepare(
@@ -719,6 +744,7 @@ app.post('/messages', requireAuth, (req, res) => {
 
   const message = publicMessage(row, req);
   broadcast('message.new', { message }, [req.user.id, peerId]);
+  notifyChatPush(message);
   res.status(201).json({ message });
 });
 
@@ -1101,6 +1127,7 @@ app.post('/media', requireAuth, (req, res) => {
 
     const message = publicMessage(messageRow, req);
     broadcast('message.new', { message }, [req.user.id, peerId]);
+    notifyChatPush(message);
     res.status(201).json({ file: publicFile(row, req), message });
   });
 });

@@ -1,5 +1,5 @@
 /* Usagi Todo service worker — classic + Declarative Web Push */
-const SW_VERSION = 'usagi-sw-v5-declarative';
+const SW_VERSION = 'usagi-sw-v6-chat-push';
 
 function assetUrl(rel) {
   try {
@@ -7,6 +7,11 @@ function assetUrl(rel) {
   } catch {
     return rel;
   }
+}
+
+async function hasVisibleClient() {
+  const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  return all.some((c) => c.visibilityState === 'visible');
 }
 
 self.addEventListener('install', (event) => {
@@ -29,6 +34,17 @@ self.addEventListener('push', (event) => {
         } catch {
           data = {};
         }
+      }
+
+      const pushType =
+        data?.notification?.data?.type || data?.type || data?.notification?.tag || '';
+      const isChat =
+        pushType === 'chat' ||
+        String(data?.notification?.tag || data?.tag || '').startsWith('chat-');
+
+      // App already visible: local/Electron notify handles chat; skip duplicate push UI.
+      if (isChat && (await hasVisibleClient())) {
+        return;
       }
 
       // Declarative payload (also works as classic when OS doesn't parse it)
@@ -58,7 +74,7 @@ self.addEventListener('push', (event) => {
         renotify: true,
         data: {
           url: data.url || self.registration.scope,
-          peer_id: data.peer_id || null,
+          peer_id: data.peer_id || data.notification?.data?.peer_id || null,
           todo_id: data.todo_id || null,
           type: data.type || 'push',
         },

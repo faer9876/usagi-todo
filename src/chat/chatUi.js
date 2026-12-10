@@ -86,6 +86,7 @@ export function initChatUi({
     peerName: document.getElementById('chatPeerName'),
     peerStatus: document.getElementById('chatPeerStatus'),
     messages: document.getElementById('chatMessages'),
+    newMsgBtn: document.getElementById('chatNewMsgBtn'),
     composer: document.getElementById('chatComposer'),
     input: document.getElementById('chatInput'),
     stickerBtn: document.getElementById('chatStickerBtn'),
@@ -131,6 +132,52 @@ export function initChatUi({
   const seenMsgIds = new Set();
   /** peer_id -> unread message count from that person */
   const unreadByPeer = new Map();
+  /** First incoming message id while scrolled away from bottom */
+  let firstHiddenNewId = null;
+  let pendingNewCount = 0;
+
+  function isNearBottom(thresholdPx = 72) {
+    const el = els.messages;
+    if (!el) return true;
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= thresholdPx;
+  }
+
+  function isComposing() {
+    return Boolean(els.input && document.activeElement === els.input);
+  }
+
+  function setNewMsgBtn(visible) {
+    if (!els.newMsgBtn) return;
+    els.newMsgBtn.hidden = !visible;
+    els.newMsgBtn.textContent = pendingNewCount > 1 ? `new ${pendingNewCount}` : 'new';
+  }
+
+  function clearNewMsgState() {
+    firstHiddenNewId = null;
+    pendingNewCount = 0;
+    setNewMsgBtn(false);
+    if (!els.messages) return;
+    els.messages.querySelectorAll('[data-new="1"]').forEach((node) => {
+      delete node.dataset.new;
+    });
+  }
+
+  function jumpToNewMessages() {
+    if (!els.messages) return;
+    let target = null;
+    if (firstHiddenNewId) {
+      target = els.messages.querySelector(`[data-id="${firstHiddenNewId}"]`);
+    }
+    if (!target) {
+      target = els.messages.querySelector('[data-new="1"]');
+    }
+    if (target) {
+      target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    } else {
+      els.messages.scrollTop = els.messages.scrollHeight;
+    }
+    clearNewMsgState();
+  }
 
   function unreadMessageCount() {
     let n = 0;
@@ -242,6 +289,7 @@ export function initChatUi({
 
   function showUsers() {
     peer = null;
+    clearNewMsgState();
     if (els.usersView) {
       els.usersView.classList.remove('hidden');
       els.usersView.hidden = false;
@@ -662,9 +710,11 @@ export function initChatUi({
     document.body.classList.add('chat-lightbox-open');
   }
 
-  function appendMessage(msg, mine) {
+  function appendMessage(msg, mine, { forceScroll = false } = {}) {
     if (!els.messages || !msg) return;
     if (els.messages.querySelector(`[data-id="${msg.id}"]`)) return;
+    const nearBottom = isNearBottom();
+    const composing = isComposing();
     const li = document.createElement('li');
     li.className = `chat-bubble${mine ? ' mine' : ''}`;
     li.dataset.id = msg.id;
@@ -732,7 +782,23 @@ export function initChatUi({
     li.appendChild(foot);
     if (mine && !msg.read_at) setBubbleUnread(li, true);
     els.messages.appendChild(li);
-    els.messages.scrollTop = els.messages.scrollHeight;
+
+    const gap = 8;
+    const msgHeight = Math.max(li.offsetHeight, 1) + gap;
+
+    if (forceScroll || mine || nearBottom) {
+      els.messages.scrollTop = els.messages.scrollHeight;
+      if (isNearBottom()) clearNewMsgState();
+    } else if (composing) {
+      // Keep following while typing: move down by the new bubble height.
+      els.messages.scrollTop += msgHeight;
+      if (isNearBottom()) clearNewMsgState();
+    } else if (!mine) {
+      li.dataset.new = '1';
+      if (!firstHiddenNewId) firstHiddenNewId = String(msg.id);
+      pendingNewCount += 1;
+      setNewMsgBtn(true);
+    }
   }
 
   function renderUsers() {
@@ -895,13 +961,15 @@ export function initChatUi({
     if (!peer) return '';
     const data = await listMessages(peer.id);
     if (els.messages) els.messages.innerHTML = '';
+    clearNewMsgState();
     let lastAt = '';
     for (const msg of data.messages || []) {
       if (msg?.id) seenMsgIds.add(msg.id);
-      appendMessage(msg, msg.sender_id === sessionMe()?.id);
+      appendMessage(msg, msg.sender_id === sessionMe()?.id, { forceScroll: true });
       if (msg.created_at) lastAt = msg.created_at;
       bumpInboxCursor(msg.created_at);
     }
+    if (els.messages) els.messages.scrollTop = els.messages.scrollHeight;
     await markRead(peer.id);
     clearPeerUnread(peer.id);
     renderUsers();
@@ -1122,6 +1190,15 @@ export function initChatUi({
   els.composer?.addEventListener('submit', async (e) => {
     e.preventDefault();
     await sendComposerText();
+  });
+
+  els.newMsgBtn?.addEventListener('click', (e) => {
+    e.preventDefault();
+    jumpToNewMessages();
+  });
+
+  els.messages?.addEventListener('scroll', () => {
+    if (isNearBottom()) clearNewMsgState();
   });
 
   els.input?.addEventListener('input', resizeChatInput);

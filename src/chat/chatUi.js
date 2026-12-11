@@ -750,33 +750,176 @@ export function initChatUi({
     return wrap;
   }
 
-  function renderActionRow(msg) {
-    const wrap = document.createElement('div');
-    wrap.className = 'chat-msg-actions';
-    const replyBtn = document.createElement('button');
-    replyBtn.type = 'button';
-    replyBtn.className = 'chat-msg-action';
-    replyBtn.textContent = '답장';
-    replyBtn.addEventListener('click', (ev) => {
+  let reactionPicker = null;
+
+  function hideReactionPicker() {
+    if (!reactionPicker) return;
+    reactionPicker.hidden = true;
+    reactionPicker.dataset.messageId = '';
+  }
+
+  function ensureReactionPicker() {
+    if (reactionPicker?.isConnected) return reactionPicker;
+    const root = document.createElement('div');
+    root.id = 'chatReactionPicker';
+    root.className = 'chat-reaction-picker';
+    root.hidden = true;
+    root.innerHTML = REACTION_EMOJIS.map(
+      (emoji) =>
+        `<button type="button" class="chat-reaction-pick" data-emoji="${emoji}">${emoji}</button>`
+    ).join('');
+    root.addEventListener('click', (ev) => {
+      const btn = ev.target?.closest?.('[data-emoji]');
+      if (!btn) return;
       ev.preventDefault();
       ev.stopPropagation();
-      setReplyTarget(msg);
+      const messageId = root.dataset.messageId;
+      const emoji = btn.getAttribute('data-emoji');
+      hideReactionPicker();
+      if (messageId && emoji) toggleReaction(messageId, emoji);
     });
-    wrap.appendChild(replyBtn);
-    for (const emoji of REACTION_EMOJIS) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'chat-msg-action chat-msg-react';
-      btn.textContent = emoji;
-      btn.title = '리액션';
-      btn.addEventListener('click', (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        toggleReaction(msg.id, emoji);
-      });
-      wrap.appendChild(btn);
-    }
-    return wrap;
+    document.addEventListener('pointerdown', (ev) => {
+      if (!root.hidden && !root.contains(ev.target)) hideReactionPicker();
+    });
+    document.body.appendChild(root);
+    reactionPicker = root;
+    return root;
+  }
+
+  function showReactionPicker(li, msg) {
+    if (!li || !msg?.id) return;
+    const picker = ensureReactionPicker();
+    picker.dataset.messageId = msg.id;
+    picker.hidden = false;
+    const rect = li.getBoundingClientRect();
+    const pad = 8;
+    const width = picker.offsetWidth || 280;
+    const height = picker.offsetHeight || 48;
+    let left = rect.left + rect.width / 2 - width / 2;
+    left = Math.max(pad, Math.min(left, window.innerWidth - width - pad));
+    let top = rect.top - height - 10;
+    if (top < pad) top = Math.min(window.innerHeight - height - pad, rect.bottom + 10);
+    picker.style.left = `${Math.round(left)}px`;
+    picker.style.top = `${Math.round(top)}px`;
+  }
+
+  function bindBubbleGestures(li, msg) {
+    if (!li || li.dataset.gesturesBound === '1') return;
+    li.dataset.gesturesBound = '1';
+
+    const hint = document.createElement('div');
+    hint.className = 'chat-swipe-reply-hint';
+    hint.textContent = '답장';
+    hint.setAttribute('aria-hidden', 'true');
+    li.appendChild(hint);
+
+    let longTimer = 0;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+    let moved = false;
+    let swiping = false;
+    const LONG_MS = 420;
+    const REPLY_DX = -64;
+
+    const clearLong = () => {
+      if (longTimer) {
+        window.clearTimeout(longTimer);
+        longTimer = 0;
+      }
+    };
+
+    const resetSwipe = () => {
+      li.classList.remove('is-swiping');
+      li.style.removeProperty('--swipe-x');
+      hint.classList.remove('is-on');
+    };
+
+    li.addEventListener(
+      'pointerdown',
+      (ev) => {
+        if (ev.button != null && ev.button !== 0) return;
+        if (ev.target?.closest?.('a,button,audio,input,textarea,label,.chat-reply-quote,.chat-reaction-chip')) {
+          return;
+        }
+        tracking = true;
+        moved = false;
+        swiping = false;
+        startX = ev.clientX;
+        startY = ev.clientY;
+        clearLong();
+        longTimer = window.setTimeout(() => {
+          longTimer = 0;
+          if (!tracking || moved) return;
+          try {
+            li.setPointerCapture?.(ev.pointerId);
+          } catch {
+            /* ignore */
+          }
+          showReactionPicker(li, msg);
+          if (navigator.vibrate) {
+            try {
+              navigator.vibrate(12);
+            } catch {
+              /* ignore */
+            }
+          }
+        }, LONG_MS);
+      },
+      { passive: true }
+    );
+
+    li.addEventListener(
+      'pointermove',
+      (ev) => {
+        if (!tracking) return;
+        const dx = ev.clientX - startX;
+        const dy = ev.clientY - startY;
+        if (!moved && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) {
+          moved = true;
+          clearLong();
+        }
+        // Left swipe → reply affordance
+        if (dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          swiping = true;
+          const x = Math.max(-96, dx);
+          li.classList.add('is-swiping');
+          li.style.setProperty('--swipe-x', `${x}px`);
+          hint.classList.toggle('is-on', x <= REPLY_DX);
+          ev.preventDefault();
+        } else if (!swiping && Math.abs(dy) > Math.abs(dx)) {
+          clearLong();
+        }
+      },
+      { passive: false }
+    );
+
+    const endPointer = (ev) => {
+      if (!tracking) return;
+      tracking = false;
+      clearLong();
+      const dx = (ev?.clientX ?? startX) - startX;
+      const shouldReply = swiping && dx <= REPLY_DX;
+      resetSwipe();
+      if (shouldReply) setReplyTarget(msg);
+      swiping = false;
+    };
+
+    li.addEventListener('pointerup', endPointer);
+    li.addEventListener('pointercancel', endPointer);
+    li.addEventListener('lostpointercapture', () => {
+      tracking = false;
+      clearLong();
+      resetSwipe();
+      swiping = false;
+    });
+
+    // Desktop fallback: right-click opens reaction picker
+    li.addEventListener('contextmenu', (ev) => {
+      if (ev.target?.closest?.('a,button,audio,input,textarea,label')) return;
+      ev.preventDefault();
+      showReactionPicker(li, msg);
+    });
   }
 
   async function toggleReaction(messageId, emoji) {
@@ -801,10 +944,8 @@ export function initChatUi({
     if (reactions) reactions.replaceWith(nextReactions);
     else li.appendChild(nextReactions);
 
-    let actions = li.querySelector('.chat-msg-actions');
-    const nextActions = renderActionRow(msg);
-    if (actions) actions.replaceWith(nextActions);
-    else li.appendChild(nextActions);
+    li.querySelector('.chat-msg-actions')?.remove();
+    bindBubbleGestures(li, msg);
   }
 
   function applyMessageUpdate(msg) {
@@ -948,7 +1089,7 @@ export function initChatUi({
     li.appendChild(foot);
     if (mine && !msg.read_at) setBubbleUnread(li, true);
     li.appendChild(renderReactionRow(msg));
-    li.appendChild(renderActionRow(msg));
+    bindBubbleGestures(li, msg);
     els.messages.appendChild(li);
 
     const gap = 8;

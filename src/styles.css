@@ -1187,37 +1187,62 @@ body.is-dragging * {
   background: #fff6d6;
 }
 
-.chat-msg-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin-top: 4px;
-  opacity: 0.92;
+.chat-bubble.is-swiping {
+  transition: none;
+  transform: translateX(var(--swipe-x, 0px));
+  z-index: 2;
 }
 
-.chat-msg-action {
+.chat-swipe-reply-hint {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  transform: translate(100%, -50%);
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: #3a2f28;
+  color: #fff8e7;
+  font-size: 0.72rem;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.chat-swipe-reply-hint.is-on {
+  opacity: 1;
+}
+
+.chat-reaction-picker {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  box-shadow: 0 8px 24px rgba(40, 28, 18, 0.18);
+}
+
+.chat-reaction-picker[hidden] {
+  display: none !important;
+}
+
+.chat-reaction-pick {
   appearance: none;
   border: 0;
   background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 0.72rem;
-  font-weight: 600;
-  padding: 2px 5px;
-  border-radius: 6px;
+  font-size: 1.25rem;
+  line-height: 1;
+  padding: 4px 6px;
+  border-radius: 999px;
   cursor: pointer;
-  line-height: 1.2;
 }
 
-.chat-msg-action.chat-msg-react {
-  font-size: 0.85rem;
-  font-weight: 400;
-  padding: 1px 3px;
-}
-
-.chat-msg-action:hover {
-  background: rgba(0, 0, 0, 0.06);
-  color: #3a2f28;
+.chat-reaction-pick:hover,
+.chat-reaction-pick:active {
+  background: #fff1c2;
 }
 
 .chat-bubble-flash {
@@ -1233,6 +1258,8 @@ body.is-dragging * {
   padding: 8px 10px;
   font-size: 0.88rem;
   position: relative;
+  touch-action: pan-y;
+  transition: transform 0.12s ease;
 }
 
 .chat-bubble.mine {

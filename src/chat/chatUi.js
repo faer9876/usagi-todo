@@ -1567,10 +1567,23 @@ export function initChatUi({
           handleIncomingMessage(msg);
         }
 
-        if (peer && lastCreated) {
-          const synced = await listMessages(peer.id, lastCreated);
-          for (const msg of synced.messages || []) {
-            handleIncomingMessage(msg);
+        if (peer) {
+          const snapshot = await listMessages(peer.id);
+          const alive = new Set(
+            (snapshot.messages || []).map((m) => m?.id).filter(Boolean)
+          );
+          if (els.messages) {
+            els.messages.querySelectorAll('.chat-bubble[data-id]').forEach((li) => {
+              const id = li.dataset.id;
+              if (id && !alive.has(id)) removeMessageById(id);
+            });
+          }
+          if (lastCreated) {
+            for (const msg of snapshot.messages || []) {
+              if (msg?.created_at && msg.created_at > lastCreated) {
+                handleIncomingMessage(msg);
+              }
+            }
           }
         }
 

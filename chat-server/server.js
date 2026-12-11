@@ -585,8 +585,12 @@ function getProfileById(id) {
 
 function broadcast(event, payload, onlyUserIds = null) {
   const data = JSON.stringify({ event, payload });
+  const allow =
+    onlyUserIds == null
+      ? null
+      : new Set(onlyUserIds.filter(Boolean).map((id) => String(id)));
   for (const [userId, set] of socketsByUser.entries()) {
-    if (onlyUserIds && !onlyUserIds.includes(userId)) continue;
+    if (allow && !allow.has(String(userId))) continue;
     for (const ws of set) {
       if (ws.readyState === 1) ws.send(data);
     }

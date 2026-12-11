@@ -1324,14 +1324,17 @@ body.is-dragging * {
   align-self: flex-end;
   background: #ffe08a;
   max-width: min(92%, 100%);
-  margin-left: auto;
+  margin-left: 3.75rem;
 }
 
 .chat-bubble.mine .chat-bubble-foot {
-  position: static;
-  transform: none;
-  margin-top: 4px;
+  position: absolute;
+  right: calc(100% + 6px);
+  bottom: 2px;
+  margin-top: 0;
   justify-content: flex-end;
+  flex-direction: row;
+  white-space: nowrap;
 }
 
 .chat-bubble.is-sticker {

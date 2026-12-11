@@ -382,22 +382,8 @@ export function connectSocket(onEvent) {
   const token = getToken();
   if (!token) return { close() {} };
 
-  if (bridge?.chatSocketConnect) {
-    let unsub = null;
-    bridge.chatSocketConnect(token).catch(() => {});
-    if (bridge.onChatEvent) {
-      unsub = bridge.onChatEvent((msg) => {
-        if (msg?.event) onEvent?.(msg.event, msg.payload);
-      });
-    }
-    return {
-      close() {
-        unsub?.();
-        bridge.chatSocketDisconnect?.();
-      },
-    };
-  }
-
+  // Always open a real WebSocket. Electron's chatSocketConnect stub does not
+  // forward events, so relying on it left peers missing message.deleted etc.
   try {
     const url = wsUrlFromHttp(getChatBaseUrl(), token);
     const ws = new WebSocket(url);

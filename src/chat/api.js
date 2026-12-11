@@ -198,10 +198,33 @@ export async function listMessages(peerId, after) {
   return request(`/messages?${params.toString()}`);
 }
 
-export async function sendMessage({ peer_id, body, kind, sticker_id, file_id, client_msg_id }) {
+export async function sendMessage({
+  peer_id,
+  body,
+  kind,
+  sticker_id,
+  file_id,
+  client_msg_id,
+  reply_to_id,
+}) {
   return request('/messages', {
     method: 'POST',
-    body: JSON.stringify({ peer_id, body, kind, sticker_id, file_id, client_msg_id }),
+    body: JSON.stringify({
+      peer_id,
+      body,
+      kind,
+      sticker_id,
+      file_id,
+      client_msg_id,
+      reply_to_id: reply_to_id || null,
+    }),
+  });
+}
+
+export async function reactMessage(messageId, emoji) {
+  return request(`/messages/${encodeURIComponent(messageId)}/react`, {
+    method: 'POST',
+    body: JSON.stringify({ emoji }),
   });
 }
 
@@ -290,7 +313,7 @@ export async function uploadSticker(file, label) {
   return request('/stickers', { method: 'POST', body: form });
 }
 
-export async function uploadMedia(file, { peer_id, media_kind } = {}) {
+export async function uploadMedia(file, { peer_id, media_kind, reply_to_id } = {}) {
   if (bridge?.chatUploadMedia) {
     const buf = await file.arrayBuffer();
     const result = await bridge.chatUploadMedia({
@@ -300,6 +323,7 @@ export async function uploadMedia(file, { peer_id, media_kind } = {}) {
       bytes: Array.from(new Uint8Array(buf)),
       peer_id,
       media_kind,
+      reply_to_id: reply_to_id || null,
     });
     if (!result?.ok) throw new Error(result?.error || 'upload failed');
     return result.data;
@@ -308,6 +332,7 @@ export async function uploadMedia(file, { peer_id, media_kind } = {}) {
   form.append('file', file);
   form.append('peer_id', peer_id);
   if (media_kind) form.append('media_kind', media_kind);
+  if (reply_to_id) form.append('reply_to_id', reply_to_id);
   form.append('name', file.name || 'file');
   form.append('client_msg_id', crypto.randomUUID?.() || `c-${Date.now()}`);
 

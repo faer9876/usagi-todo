@@ -26,6 +26,7 @@ function isScrollableTarget(target) {
 
 export function bindAppViewport() {
   const root = document.documentElement;
+  let maxHeight = 0;
 
   const apply = () => {
     const vv = window.visualViewport;
@@ -33,9 +34,20 @@ export function bindAppViewport() {
     const top = Math.round(vv?.offsetTop || 0);
     if (height > 0) {
       root.style.setProperty('--app-height', `${height}px`);
+      if (height > maxHeight) maxHeight = height;
     }
     // Keep shell pinned to the visible top; avoid rubber-band offset jitter
     root.style.setProperty('--app-top', `${Math.max(0, top)}px`);
+
+    // Keyboard open ≈ visible height shrunk meaningfully from the session max.
+    const keyboardOpen = maxHeight > 0 && height > 0 && maxHeight - height > 120;
+    root.classList.toggle('keyboard-open', keyboardOpen);
+    document.body?.classList.toggle('keyboard-open', keyboardOpen);
+    root.dispatchEvent(
+      new CustomEvent('usagi:viewport', {
+        detail: { height, top, keyboardOpen, maxHeight },
+      })
+    );
   };
 
   apply();
@@ -43,6 +55,7 @@ export function bindAppViewport() {
   window.visualViewport?.addEventListener('scroll', apply);
   window.addEventListener('resize', apply);
   window.addEventListener('orientationchange', () => {
+    maxHeight = 0;
     setTimeout(apply, 50);
     setTimeout(apply, 250);
   });

@@ -114,9 +114,23 @@ function ensureColumn(table, column, ddl) {
 ensureColumn('profiles', 'is_admin', 'is_admin integer not null default 0');
 ensureColumn('messages', 'recipient_id', 'recipient_id text');
 ensureColumn('messages', 'file_id', 'file_id text');
+ensureColumn('messages', 'reply_to_id', 'reply_to_id text');
 ensureColumn('user_appearance', 'footer_text', 'footer_text text');
 ensureColumn('user_appearance', 'footer_marquee', 'footer_marquee integer not null default 1');
 ensureColumn('user_appearance', 'filter', "filter text not null default 'all'");
+
+db.exec(`
+  create table if not exists message_reactions (
+    message_id text not null references messages(id) on delete cascade,
+    user_id text not null references profiles(id) on delete cascade,
+    emoji text not null,
+    created_at text not null,
+    primary key (message_id, user_id)
+  );
+  create index if not exists message_reactions_msg_idx on message_reactions(message_id);
+`);
+
+const REACTION_EMOJIS = new Set(['❤️', '👍', '😂', '😢', '😮', '🔥', '👏', '🎉']);
 
 function nowIso() {
   return new Date().toISOString();
@@ -388,6 +402,35 @@ function pollPayload(messageId, viewerId) {
   };
 }
 
+function previewMessageBody(row) {
+  if (!row) return '';
+  if (row.kind === 'text') return String(row.body || '').slice(0, 80);
+  if (row.kind === 'image') return '사진';
+  if (row.kind === 'file') return '파일';
+  if (row.kind === 'sticker') return '스티커';
+  if (row.kind === 'voice') return '음성';
+  if (row.kind === 'roulette') return '룰렛';
+  if (row.kind === 'ladder') return '사다리타기';
+  if (row.kind === 'poll') return '투표';
+  return row.kind || '메시지';
+}
+
+function reactionPayload(messageId, viewerId) {
+  const rows = db
+    .prepare(
+      `select emoji, user_id from message_reactions where message_id = ? order by created_at asc`
+    )
+    .all(messageId);
+  const byEmoji = new Map();
+  for (const row of rows) {
+    const cur = byEmoji.get(row.emoji) || { emoji: row.emoji, count: 0, mine: false };
+    cur.count += 1;
+    if (viewerId && row.user_id === viewerId) cur.mine = true;
+    byEmoji.set(row.emoji, cur);
+  }
+  return Array.from(byEmoji.values());
+}
+
 function publicMessage(row, req) {
   let sticker = null;
   if (row.sticker_id) {
@@ -399,6 +442,20 @@ function publicMessage(row, req) {
     const f = db.prepare('select * from files where id = ?').get(row.file_id);
     if (f) file = publicFile(f, req);
   }
+  let replyTo = null;
+  if (row.reply_to_id) {
+    const parent = db.prepare('select * from messages where id = ?').get(row.reply_to_id);
+    if (parent) {
+      const sender = getProfileById(parent.sender_id);
+      replyTo = {
+        id: parent.id,
+        sender_id: parent.sender_id,
+        sender_name: sender?.display_name || sender?.login_id || '상대',
+        kind: parent.kind,
+        body: previewMessageBody(parent),
+      };
+    }
+  }
   const out = {
     id: row.id,
     sender_id: row.sender_id,
@@ -409,6 +466,9 @@ function publicMessage(row, req) {
     sticker,
     file_id: row.file_id || null,
     file,
+    reply_to_id: row.reply_to_id || null,
+    reply_to: replyTo,
+    reactions: reactionPayload(row.id, req?.user?.id || null),
     client_msg_id: row.client_msg_id,
     created_at: row.created_at,
     read_at: row.read_at,
@@ -417,6 +477,11 @@ function publicMessage(row, req) {
     out.poll = pollPayload(row.id, req?.user?.id || null);
   }
   return out;
+}
+
+function canAccessMessage(row, userId) {
+  if (!row || !userId) return false;
+  return row.sender_id === userId || row.recipient_id === userId;
 }
 
 function publicUser(row) {
@@ -715,6 +780,22 @@ app.post('/messages', requireAuth, (req, res) => {
     }
   }
 
+  let replyToId = req.body?.reply_to_id ? String(req.body.reply_to_id) : null;
+  if (replyToId) {
+    const parent = db.prepare('select * from messages where id = ?').get(replyToId);
+    if (
+      !parent ||
+      !canAccessMessage(parent, req.user.id) ||
+      !(
+        (parent.sender_id === req.user.id && parent.recipient_id === peerId) ||
+        (parent.sender_id === peerId && parent.recipient_id === req.user.id)
+      )
+    ) {
+      res.status(400).json({ error: 'invalid reply_to_id' });
+      return;
+    }
+  }
+
   const existing = db
     .prepare('select * from messages where sender_id = ? and client_msg_id = ?')
     .get(req.user.id, clientMsgId);
@@ -731,21 +812,60 @@ app.post('/messages', requireAuth, (req, res) => {
     kind,
     sticker_id: kind === 'sticker' ? stickerId : null,
     file_id: kind === 'image' || kind === 'file' || kind === 'voice' ? fileId : null,
+    reply_to_id: replyToId,
     client_msg_id: clientMsgId,
     created_at: nowIso(),
     read_at: null,
   };
   db.prepare(
     `insert into messages
-      (id, sender_id, recipient_id, body, kind, sticker_id, file_id, client_msg_id, created_at, read_at)
+      (id, sender_id, recipient_id, body, kind, sticker_id, file_id, reply_to_id, client_msg_id, created_at, read_at)
      values
-      (@id, @sender_id, @recipient_id, @body, @kind, @sticker_id, @file_id, @client_msg_id, @created_at, @read_at)`
+      (@id, @sender_id, @recipient_id, @body, @kind, @sticker_id, @file_id, @reply_to_id, @client_msg_id, @created_at, @read_at)`
   ).run(row);
 
   const message = publicMessage(row, req);
   broadcast('message.new', { message }, [req.user.id, peerId]);
   notifyChatPush(message);
   res.status(201).json({ message });
+});
+
+app.post('/messages/:id/react', requireAuth, (req, res) => {
+  const messageId = String(req.params.id || '');
+  const emoji = String(req.body?.emoji || '').trim();
+  if (!messageId || !REACTION_EMOJIS.has(emoji)) {
+    res.status(400).json({ error: 'invalid reaction' });
+    return;
+  }
+  const row = db.prepare('select * from messages where id = ?').get(messageId);
+  if (!canAccessMessage(row, req.user.id)) {
+    res.status(404).json({ error: 'message not found' });
+    return;
+  }
+  const existing = db
+    .prepare('select emoji from message_reactions where message_id = ? and user_id = ?')
+    .get(messageId, req.user.id);
+  if (existing?.emoji === emoji) {
+    db.prepare('delete from message_reactions where message_id = ? and user_id = ?').run(
+      messageId,
+      req.user.id
+    );
+  } else {
+    db.prepare(
+      `insert into message_reactions (message_id, user_id, emoji, created_at)
+       values (?, ?, ?, ?)
+       on conflict(message_id, user_id) do update set
+         emoji = excluded.emoji,
+         created_at = excluded.created_at`
+    ).run(messageId, req.user.id, emoji, nowIso());
+  }
+  const message = publicMessage(
+    db.prepare('select * from messages where id = ?').get(messageId),
+    req
+  );
+  const peerId = message.sender_id === req.user.id ? message.recipient_id : message.sender_id;
+  broadcast('message.updated', { message }, [req.user.id, peerId].filter(Boolean));
+  res.json({ message });
 });
 
 app.post('/messages/read', requireAuth, (req, res) => {
@@ -1106,6 +1226,20 @@ app.post('/media', requireAuth, (req, res) => {
        values (@id, @uploader_id, @name, @mime_type, @size_bytes, @storage_path, @media_kind, @created_at)`
     ).run(row);
 
+    let replyToId = req.body?.reply_to_id ? String(req.body.reply_to_id) : null;
+    if (replyToId) {
+      const parent = db.prepare('select * from messages where id = ?').get(replyToId);
+      if (
+        !parent ||
+        !canAccessMessage(parent, req.user.id) ||
+        !(
+          (parent.sender_id === req.user.id && parent.recipient_id === peerId) ||
+          (parent.sender_id === peerId && parent.recipient_id === req.user.id)
+        )
+      ) {
+        replyToId = null;
+      }
+    }
     const messageRow = {
       id: uuidv4(),
       sender_id: req.user.id,
@@ -1114,15 +1248,16 @@ app.post('/media', requireAuth, (req, res) => {
       kind: mediaKind,
       sticker_id: null,
       file_id: row.id,
+      reply_to_id: replyToId,
       client_msg_id: String(req.body?.client_msg_id || uuidv4()),
       created_at: nowIso(),
       read_at: null,
     };
     db.prepare(
       `insert into messages
-        (id, sender_id, recipient_id, body, kind, sticker_id, file_id, client_msg_id, created_at, read_at)
+        (id, sender_id, recipient_id, body, kind, sticker_id, file_id, reply_to_id, client_msg_id, created_at, read_at)
        values
-        (@id, @sender_id, @recipient_id, @body, @kind, @sticker_id, @file_id, @client_msg_id, @created_at, @read_at)`
+        (@id, @sender_id, @recipient_id, @body, @kind, @sticker_id, @file_id, @reply_to_id, @client_msg_id, @created_at, @read_at)`
     ).run(messageRow);
 
     const message = publicMessage(messageRow, req);

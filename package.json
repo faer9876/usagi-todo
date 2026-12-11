@@ -1,6 +1,6 @@
 {
   "name": "usagi-todo",
-  "version": "1.6.56",
+  "version": "1.6.58",
   "description": "Usagi-themed Windows Todo List — portable .exe you can share like an APK",
   "main": "electron/main.js",
   "author": "anymate",

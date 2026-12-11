@@ -71,6 +71,15 @@
               <div id="chatStickerList" class="chat-sticker-list"></div>
             </div>
             <form id="chatComposer" class="chat-composer">
+              <div id="chatReplyBar" class="chat-reply-bar" hidden>
+                <div class="chat-reply-bar-main">
+                  <strong id="chatReplyName">답장</strong>
+                  <span id="chatReplyPreview"></span>
+                </div>
+                <button type="button" class="chat-reply-cancel" id="chatReplyCancel" aria-label="답장 취소">
+                  ×
+                </button>
+              </div>
               <textarea
                 id="chatInput"
                 class="input chat-input"

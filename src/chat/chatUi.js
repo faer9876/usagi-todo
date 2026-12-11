@@ -6,6 +6,7 @@ import {
   listInbox,
   listUsers,
   sendMessage,
+  reactMessage,
   markRead,
   votePoll,
   listStickers,
@@ -88,6 +89,10 @@ export function initChatUi({
     messages: document.getElementById('chatMessages'),
     newMsgBtn: document.getElementById('chatNewMsgBtn'),
     composer: document.getElementById('chatComposer'),
+    replyBar: document.getElementById('chatReplyBar'),
+    replyName: document.getElementById('chatReplyName'),
+    replyPreview: document.getElementById('chatReplyPreview'),
+    replyCancel: document.getElementById('chatReplyCancel'),
     input: document.getElementById('chatInput'),
     stickerBtn: document.getElementById('chatStickerBtn'),
     stickerPanel: document.getElementById('chatStickerPanel'),
@@ -290,6 +295,7 @@ export function initChatUi({
   function showUsers() {
     peer = null;
     clearNewMsgState();
+    clearReplyTarget();
     if (els.usersView) {
       els.usersView.classList.remove('hidden');
       els.usersView.hidden = false;
@@ -654,6 +660,159 @@ export function initChatUi({
     const next = renderRichMessage(msg);
     if (rich) rich.replaceWith(next);
     else li.insertBefore(next, li.firstChild);
+    refreshMessageChrome(li, msg);
+  }
+
+  const REACTION_EMOJIS = ['❤️', '👍', '😂', '😢', '😮', '🔥', '👏', '🎉'];
+  let replyTarget = null;
+
+  function clearReplyTarget() {
+    replyTarget = null;
+    if (els.replyBar) els.replyBar.hidden = true;
+    if (els.replyName) els.replyName.textContent = '답장';
+    if (els.replyPreview) els.replyPreview.textContent = '';
+  }
+
+  function setReplyTarget(msg) {
+    if (!msg?.id) return;
+    replyTarget = {
+      id: msg.id,
+      sender_name:
+        msg.reply_label ||
+        senderLabel(msg.sender_id) ||
+        msg.reply_to?.sender_name ||
+        '상대',
+      preview: previewBody(msg),
+    };
+    if (els.replyBar) els.replyBar.hidden = false;
+    if (els.replyName) els.replyName.textContent = replyTarget.sender_name;
+    if (els.replyPreview) els.replyPreview.textContent = replyTarget.preview;
+    els.input?.focus();
+  }
+
+  function takeReplyToId() {
+    const id = replyTarget?.id || null;
+    clearReplyTarget();
+    return id;
+  }
+
+  function scrollToMessageId(messageId) {
+    if (!els.messages || !messageId) return;
+    const target = els.messages.querySelector(`[data-id="${messageId}"]`);
+    if (!target) return;
+    target.classList.add('chat-bubble-flash');
+    target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    window.setTimeout(() => target.classList.remove('chat-bubble-flash'), 1200);
+  }
+
+  function renderReplyQuote(msg) {
+    if (!msg?.reply_to?.id) return null;
+    const quote = document.createElement('button');
+    quote.type = 'button';
+    quote.className = 'chat-reply-quote';
+    quote.innerHTML = `<strong>${escapeHtml(
+      msg.reply_to.sender_name || '상대'
+    )}</strong><span>${escapeHtml(msg.reply_to.body || '')}</span>`;
+    quote.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      scrollToMessageId(msg.reply_to.id);
+    });
+    return quote;
+  }
+
+  function escapeHtml(text) {
+    return String(text || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function renderReactionRow(msg) {
+    const wrap = document.createElement('div');
+    wrap.className = 'chat-reaction-row';
+    const list = Array.isArray(msg.reactions) ? msg.reactions : [];
+    for (const item of list) {
+      if (!item?.emoji || !item.count) continue;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `chat-reaction-chip${item.mine ? ' is-mine' : ''}`;
+      btn.textContent = `${item.emoji} ${item.count}`;
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        toggleReaction(msg.id, item.emoji);
+      });
+      wrap.appendChild(btn);
+    }
+    if (!wrap.childElementCount) wrap.hidden = true;
+    return wrap;
+  }
+
+  function renderActionRow(msg) {
+    const wrap = document.createElement('div');
+    wrap.className = 'chat-msg-actions';
+    const replyBtn = document.createElement('button');
+    replyBtn.type = 'button';
+    replyBtn.className = 'chat-msg-action';
+    replyBtn.textContent = '답장';
+    replyBtn.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      setReplyTarget(msg);
+    });
+    wrap.appendChild(replyBtn);
+    for (const emoji of REACTION_EMOJIS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chat-msg-action chat-msg-react';
+      btn.textContent = emoji;
+      btn.title = '리액션';
+      btn.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        toggleReaction(msg.id, emoji);
+      });
+      wrap.appendChild(btn);
+    }
+    return wrap;
+  }
+
+  async function toggleReaction(messageId, emoji) {
+    try {
+      const data = await reactMessage(messageId, emoji);
+      if (data?.message) applyMessageUpdate(data.message);
+    } catch (err) {
+      alert(err.message || '리액션 실패');
+    }
+  }
+
+  function refreshMessageChrome(li, msg) {
+    if (!li || !msg) return;
+    let quote = li.querySelector('.chat-reply-quote');
+    const nextQuote = renderReplyQuote(msg);
+    if (quote && nextQuote) quote.replaceWith(nextQuote);
+    else if (quote && !nextQuote) quote.remove();
+    else if (!quote && nextQuote) li.insertBefore(nextQuote, li.firstChild);
+
+    let reactions = li.querySelector('.chat-reaction-row');
+    const nextReactions = renderReactionRow(msg);
+    if (reactions) reactions.replaceWith(nextReactions);
+    else li.appendChild(nextReactions);
+
+    let actions = li.querySelector('.chat-msg-actions');
+    const nextActions = renderActionRow(msg);
+    if (actions) actions.replaceWith(nextActions);
+    else li.appendChild(nextActions);
+  }
+
+  function applyMessageUpdate(msg) {
+    if (!msg?.id || !els.messages) return;
+    const li = els.messages.querySelector(`[data-id="${msg.id}"]`);
+    if (!li) return;
+    refreshMessageChrome(li, msg);
+    if (msg.kind === 'poll') replaceRichMessage(msg);
   }
 
   let imageLightbox = null;
@@ -712,12 +871,19 @@ export function initChatUi({
 
   function appendMessage(msg, mine, { forceScroll = false } = {}) {
     if (!els.messages || !msg) return;
-    if (els.messages.querySelector(`[data-id="${msg.id}"]`)) return;
+    const existing = els.messages.querySelector(`[data-id="${msg.id}"]`);
+    if (existing) {
+      refreshMessageChrome(existing, msg);
+      return;
+    }
     const nearBottom = isNearBottom();
     const composing = isComposing();
     const li = document.createElement('li');
     li.className = `chat-bubble${mine ? ' mine' : ''}`;
     li.dataset.id = msg.id;
+
+    const quote = renderReplyQuote(msg);
+    if (quote) li.appendChild(quote);
 
     if (msg.kind === 'sticker' && msg.sticker?.url) {
       li.classList.add('is-sticker');
@@ -781,6 +947,8 @@ export function initChatUi({
     foot.appendChild(meta);
     li.appendChild(foot);
     if (mine && !msg.read_at) setBubbleUnread(li, true);
+    li.appendChild(renderReactionRow(msg));
+    li.appendChild(renderActionRow(msg));
     els.messages.appendChild(li);
 
     const gap = 8;
@@ -899,6 +1067,7 @@ export function initChatUi({
             kind: 'sticker',
             sticker_id: sticker.id,
             client_msg_id: uid(),
+            reply_to_id: takeReplyToId(),
           });
           appendMessage(message, true);
           els.stickerPanel?.classList.remove('open');
@@ -1020,6 +1189,9 @@ export function initChatUi({
       }
       if (event === 'message.new' && payload?.message) {
         handleIncomingMessage(payload.message);
+      }
+      if (event === 'message.updated' && payload?.message) {
+        applyMessageUpdate(payload.message);
       }
       if (event === 'poll.updated' && payload?.message) {
         replaceRichMessage(payload.message);
@@ -1167,18 +1339,48 @@ export function initChatUi({
     els.input.style.height = `${next}px`;
   }
 
+  /** Keep latest messages visible above the on-screen keyboard. */
+  function pinChatToKeyboard() {
+    if (!panelOpen && !standaloneWindow) return;
+    if (!els.roomView || els.roomView.classList.contains('hidden')) return;
+    try {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      if (document.body) document.body.scrollTop = 0;
+    } catch {
+      /* ignore */
+    }
+    if (els.messages) {
+      els.messages.scrollTop = els.messages.scrollHeight;
+    }
+    clearNewMsgState();
+  }
+
+  let keyboardPinTimer = 0;
+  function schedulePinChatToKeyboard() {
+    if (keyboardPinTimer) window.clearTimeout(keyboardPinTimer);
+    // iOS keyboard animates; pin a few times while the viewport settles.
+    pinChatToKeyboard();
+    keyboardPinTimer = window.setTimeout(() => {
+      pinChatToKeyboard();
+      keyboardPinTimer = window.setTimeout(pinChatToKeyboard, 180);
+    }, 60);
+  }
+
   async function sendComposerText() {
     if (!peer) return;
     const text = els.input?.value?.trim();
     if (!text) return;
     els.input.value = '';
     resizeChatInput();
+    const replyToId = takeReplyToId();
     try {
       const { message } = await sendMessage({
         peer_id: peer.id,
         kind: 'text',
         body: text,
         client_msg_id: uid(),
+        reply_to_id: replyToId,
       });
       appendMessage(message, true);
       if (message.created_at) lastCreated = message.created_at;
@@ -1192,6 +1394,11 @@ export function initChatUi({
     await sendComposerText();
   });
 
+  els.replyCancel?.addEventListener('click', (e) => {
+    e.preventDefault();
+    clearReplyTarget();
+  });
+
   els.newMsgBtn?.addEventListener('click', (e) => {
     e.preventDefault();
     jumpToNewMessages();
@@ -1201,12 +1408,24 @@ export function initChatUi({
     if (isNearBottom()) clearNewMsgState();
   });
 
-  els.input?.addEventListener('input', resizeChatInput);
+  els.input?.addEventListener('input', () => {
+    resizeChatInput();
+    if (isComposing()) schedulePinChatToKeyboard();
+  });
+  els.input?.addEventListener('focus', () => {
+    schedulePinChatToKeyboard();
+  });
   els.input?.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
     if (e.shiftKey) return;
     e.preventDefault();
     sendComposerText();
+  });
+  document.documentElement.addEventListener('usagi:viewport', (event) => {
+    if (!isComposing() && !event?.detail?.keyboardOpen) return;
+    if (isComposing() || event?.detail?.keyboardOpen) {
+      schedulePinChatToKeyboard();
+    }
   });
   resizeChatInput();
 
@@ -1246,8 +1465,13 @@ export function initChatUi({
 
   async function sendPickedFile(file, mediaKind) {
     if (!peer || !file) return;
+    const replyToId = takeReplyToId();
     try {
-      const data = await uploadMedia(file, { peer_id: peer.id, media_kind: mediaKind });
+      const data = await uploadMedia(file, {
+        peer_id: peer.id,
+        media_kind: mediaKind,
+        reply_to_id: replyToId,
+      });
       if (data?.message) {
         appendMessage(data.message, true);
         if (data.message.created_at) lastCreated = data.message.created_at;
@@ -1377,6 +1601,7 @@ export function initChatUi({
         kind,
         body: JSON.stringify(payload),
         client_msg_id: uid(),
+        reply_to_id: takeReplyToId(),
       });
       appendMessage(message, true);
       if (message.created_at) lastCreated = message.created_at;
@@ -1420,6 +1645,7 @@ export function initChatUi({
         kind: 'poll',
         body: JSON.stringify(payload),
         client_msg_id: uid(),
+        reply_to_id: takeReplyToId(),
       });
       appendMessage(message, true);
       if (message.created_at) lastCreated = message.created_at;

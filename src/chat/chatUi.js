@@ -751,11 +751,13 @@ export function initChatUi({
   }
 
   let reactionPicker = null;
+  let pickerMsg = null;
 
   function hideReactionPicker() {
     if (!reactionPicker) return;
     reactionPicker.hidden = true;
     reactionPicker.dataset.messageId = '';
+    pickerMsg = null;
   }
 
   function ensureReactionPicker() {
@@ -764,11 +766,24 @@ export function initChatUi({
     root.id = 'chatReactionPicker';
     root.className = 'chat-reaction-picker';
     root.hidden = true;
-    root.innerHTML = REACTION_EMOJIS.map(
-      (emoji) =>
-        `<button type="button" class="chat-reaction-pick" data-emoji="${emoji}">${emoji}</button>`
-    ).join('');
+    root.innerHTML = `
+      <button type="button" class="chat-reaction-reply" data-action="reply">답장</button>
+      <span class="chat-reaction-sep" aria-hidden="true"></span>
+      ${REACTION_EMOJIS.map(
+        (emoji) =>
+          `<button type="button" class="chat-reaction-pick" data-emoji="${emoji}">${emoji}</button>`
+      ).join('')}
+    `;
     root.addEventListener('click', (ev) => {
+      const replyBtn = ev.target?.closest?.('[data-action="reply"]');
+      if (replyBtn) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const target = pickerMsg;
+        hideReactionPicker();
+        if (target) setReplyTarget(target);
+        return;
+      }
       const btn = ev.target?.closest?.('[data-emoji]');
       if (!btn) return;
       ev.preventDefault();
@@ -786,21 +801,35 @@ export function initChatUi({
     return root;
   }
 
-  function showReactionPicker(li, msg) {
+  function placePickerNear(li, clientX, clientY) {
+    const picker = ensureReactionPicker();
+    picker.hidden = false;
+    const pad = 8;
+    const width = picker.offsetWidth || 320;
+    const height = picker.offsetHeight || 48;
+    let left;
+    let top;
+    if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      left = clientX - width / 2;
+      top = clientY - height - 12;
+    } else {
+      const rect = li.getBoundingClientRect();
+      left = rect.left + rect.width / 2 - width / 2;
+      top = rect.top - height - 10;
+      if (top < pad) top = Math.min(window.innerHeight - height - pad, rect.bottom + 10);
+    }
+    left = Math.max(pad, Math.min(left, window.innerWidth - width - pad));
+    top = Math.max(pad, Math.min(top, window.innerHeight - height - pad));
+    picker.style.left = `${Math.round(left)}px`;
+    picker.style.top = `${Math.round(top)}px`;
+  }
+
+  function showReactionPicker(li, msg, point) {
     if (!li || !msg?.id) return;
     const picker = ensureReactionPicker();
     picker.dataset.messageId = msg.id;
-    picker.hidden = false;
-    const rect = li.getBoundingClientRect();
-    const pad = 8;
-    const width = picker.offsetWidth || 280;
-    const height = picker.offsetHeight || 48;
-    let left = rect.left + rect.width / 2 - width / 2;
-    left = Math.max(pad, Math.min(left, window.innerWidth - width - pad));
-    let top = rect.top - height - 10;
-    if (top < pad) top = Math.min(window.innerHeight - height - pad, rect.bottom + 10);
-    picker.style.left = `${Math.round(left)}px`;
-    picker.style.top = `${Math.round(top)}px`;
+    pickerMsg = msg;
+    placePickerNear(li, point?.x, point?.y);
   }
 
   function bindBubbleGestures(li, msg) {
@@ -914,11 +943,11 @@ export function initChatUi({
       swiping = false;
     });
 
-    // Desktop fallback: right-click opens reaction picker
+    // PC: right-click → reply + reaction menu
     li.addEventListener('contextmenu', (ev) => {
       if (ev.target?.closest?.('a,button,audio,input,textarea,label')) return;
       ev.preventDefault();
-      showReactionPicker(li, msg);
+      showReactionPicker(li, msg, { x: ev.clientX, y: ev.clientY });
     });
   }
 

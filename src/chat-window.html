@@ -49,11 +49,48 @@
         </div>
 
         <div id="chatUsersView" class="chat-users-view">
+          <div class="chat-users-tabs" role="tablist">
+            <button type="button" class="chat-users-tab is-active" id="chatTabFriends" data-users-tab="friends">
+              친구
+            </button>
+            <button type="button" class="chat-users-tab" id="chatTabRequests" data-users-tab="requests">
+              친구 요청
+              <span class="chat-request-badge" id="chatRequestBadge" hidden>0</span>
+            </button>
+          </div>
           <div class="chat-users-toolbar" id="chatAdminBar" hidden>
             <button type="button" class="ghost-btn" id="chatAddUserBtn">사용자 추가</button>
           </div>
-          <ul id="chatUserList" class="chat-user-list"></ul>
-          <p class="hint chat-users-empty" id="chatUsersEmpty" hidden>아직 다른 사용자가 없어요.</p>
+          <div id="chatFriendsPane" class="chat-users-pane">
+            <ul id="chatUserList" class="chat-user-list"></ul>
+            <p class="hint chat-users-empty" id="chatUsersEmpty" hidden>아직 친구가 없어요. 친구 요청 탭에서 ID로 요청해 보세요.</p>
+          </div>
+          <div id="chatRequestsPane" class="chat-users-pane" hidden>
+            <form id="chatFriendRequestForm" class="chat-friend-request-form">
+              <label class="field">
+                <span class="field-label">아이디로 친구 요청</span>
+                <div class="chat-friend-request-row">
+                  <input
+                    type="text"
+                    id="chatFriendRequestId"
+                    class="input"
+                    maxlength="40"
+                    autocomplete="username"
+                    placeholder="상대 아이디"
+                    required
+                  />
+                  <button type="submit" class="primary-btn">요청</button>
+                </div>
+              </label>
+              <p class="chat-error" id="chatFriendRequestError"></p>
+            </form>
+            <h3 class="chat-request-heading">받은 요청</h3>
+            <ul id="chatIncomingRequests" class="chat-request-list"></ul>
+            <p class="hint chat-users-empty" id="chatIncomingEmpty" hidden>받은 요청이 없어요.</p>
+            <h3 class="chat-request-heading">보낸 요청</h3>
+            <ul id="chatOutgoingRequests" class="chat-request-list"></ul>
+            <p class="hint chat-users-empty" id="chatOutgoingEmpty" hidden>보낸 요청이 없어요.</p>
+          </div>
         </div>
 
         <div id="chatRoomView" class="chat-room-view hidden">

@@ -7,6 +7,7 @@ import {
   listUsers,
   sendMessage,
   reactMessage,
+  unsendMessage,
   markRead,
   votePoll,
   listStickers,
@@ -14,6 +15,10 @@ import {
   uploadSticker,
   uploadMedia,
   createUser,
+  listFriendRequests,
+  sendFriendRequest,
+  acceptFriendRequest,
+  rejectFriendRequest,
   connectSocket,
   logout as apiLogout,
 } from './api.js';
@@ -82,6 +87,18 @@ export function initChatUi({
     newLoginId: document.getElementById('chatNewLoginId'),
     newDisplayName: document.getElementById('chatNewDisplayName'),
     newPassword: document.getElementById('chatNewPassword'),
+    tabFriends: document.getElementById('chatTabFriends'),
+    tabRequests: document.getElementById('chatTabRequests'),
+    requestBadge: document.getElementById('chatRequestBadge'),
+    friendsPane: document.getElementById('chatFriendsPane'),
+    requestsPane: document.getElementById('chatRequestsPane'),
+    friendRequestForm: document.getElementById('chatFriendRequestForm'),
+    friendRequestId: document.getElementById('chatFriendRequestId'),
+    friendRequestError: document.getElementById('chatFriendRequestError'),
+    incomingRequests: document.getElementById('chatIncomingRequests'),
+    outgoingRequests: document.getElementById('chatOutgoingRequests'),
+    incomingEmpty: document.getElementById('chatIncomingEmpty'),
+    outgoingEmpty: document.getElementById('chatOutgoingEmpty'),
     roomView: document.getElementById('chatRoomView'),
     backBtn: document.getElementById('chatBackBtn'),
     peerName: document.getElementById('chatPeerName'),
@@ -124,10 +141,24 @@ export function initChatUi({
   };
 
   let gameTab = 'roulette';
+  let usersTab = 'friends';
+  let friendRequests = { incoming: [], outgoing: [] };
 
   let me = null;
   let users = [];
   let peer = null;
+
+  function isCoarsePointer() {
+    try {
+      return Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+    } catch {
+      return false;
+    }
+  }
+
+  function isTouchLikePointer(ev) {
+    return ev?.pointerType === 'touch' || (ev?.pointerType !== 'mouse' && isCoarsePointer());
+  }
   let stickers = [];
   let socket = null;
   let pollTimer = null;
@@ -767,12 +798,18 @@ export function initChatUi({
     root.className = 'chat-reaction-picker';
     root.hidden = true;
     root.innerHTML = `
-      <button type="button" class="chat-reaction-reply" data-action="reply">답장</button>
-      <span class="chat-reaction-sep" aria-hidden="true"></span>
-      ${REACTION_EMOJIS.map(
-        (emoji) =>
-          `<button type="button" class="chat-reaction-pick" data-emoji="${emoji}">${emoji}</button>`
-      ).join('')}
+      <div class="chat-reaction-picker-row">
+        <button type="button" class="chat-reaction-reply" data-action="reply">답장</button>
+      </div>
+      <div class="chat-reaction-picker-row chat-reaction-picker-emojis">
+        ${REACTION_EMOJIS.map(
+          (emoji) =>
+            `<button type="button" class="chat-reaction-pick" data-emoji="${emoji}">${emoji}</button>`
+        ).join('')}
+      </div>
+      <div class="chat-reaction-picker-row chat-reaction-picker-unsend" hidden>
+        <button type="button" class="chat-reaction-unsend" data-action="unsend">취소</button>
+      </div>
     `;
     root.addEventListener('click', (ev) => {
       const replyBtn = ev.target?.closest?.('[data-action="reply"]');
@@ -784,13 +821,22 @@ export function initChatUi({
         if (target) setReplyTarget(target);
         return;
       }
+      const unsendBtn = ev.target?.closest?.('[data-action="unsend"]');
+      if (unsendBtn) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const target = pickerMsg;
+        hideReactionPicker();
+        if (target?.id) unsendOwnMessage(target.id);
+        return;
+      }
       const btn = ev.target?.closest?.('[data-emoji]');
       if (!btn) return;
       ev.preventDefault();
       ev.stopPropagation();
       const messageId = root.dataset.messageId;
       const emoji = btn.getAttribute('data-emoji');
-      hideReactionPicker();
+      // Keep picker open so multiple reactions can be toggled.
       if (messageId && emoji) toggleReaction(messageId, emoji);
     });
     document.addEventListener('pointerdown', (ev) => {
@@ -829,7 +875,27 @@ export function initChatUi({
     const picker = ensureReactionPicker();
     picker.dataset.messageId = msg.id;
     pickerMsg = msg;
+    const mine = msg.sender_id === sessionMe()?.id;
+    const unsendRow = picker.querySelector('.chat-reaction-picker-unsend');
+    if (unsendRow) unsendRow.hidden = !mine;
     placePickerNear(li, point?.x, point?.y);
+  }
+
+  async function unsendOwnMessage(messageId) {
+    if (!messageId) return;
+    if (!window.confirm('이 메시지를 취소할까요?')) return;
+    try {
+      await unsendMessage(messageId);
+      removeMessageById(messageId);
+    } catch (err) {
+      alert(err.message || '취소 실패');
+    }
+  }
+
+  function removeMessageById(messageId) {
+    if (!els.messages || !messageId) return;
+    els.messages.querySelector(`[data-id="${messageId}"]`)?.remove();
+    seenMsgIds.delete(messageId);
   }
 
   function bindBubbleGestures(li, msg) {
@@ -848,6 +914,7 @@ export function initChatUi({
     let tracking = false;
     let moved = false;
     let swiping = false;
+    let touchPointer = false;
     const LONG_MS = 420;
     const REPLY_DX = -64;
 
@@ -871,12 +938,15 @@ export function initChatUi({
         if (ev.target?.closest?.('a,button,audio,input,textarea,label,.chat-reply-quote,.chat-reaction-chip')) {
           return;
         }
+        touchPointer = isTouchLikePointer(ev);
         tracking = true;
         moved = false;
         swiping = false;
         startX = ev.clientX;
         startY = ev.clientY;
         clearLong();
+        // Long-press reactions: mobile/touch only (PC uses right-click).
+        if (!touchPointer) return;
         longTimer = window.setTimeout(() => {
           longTimer = 0;
           if (!tracking || moved) return;
@@ -908,7 +978,8 @@ export function initChatUi({
           moved = true;
           clearLong();
         }
-        // Left swipe → reply affordance
+        // Left swipe → reply (touch / mobile only)
+        if (!touchPointer) return;
         if (dx < -12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           swiping = true;
           const x = Math.max(-96, dx);
@@ -928,10 +999,11 @@ export function initChatUi({
       tracking = false;
       clearLong();
       const dx = (ev?.clientX ?? startX) - startX;
-      const shouldReply = swiping && dx <= REPLY_DX;
+      const shouldReply = touchPointer && swiping && dx <= REPLY_DX;
       resetSwipe();
       if (shouldReply) setReplyTarget(msg);
       swiping = false;
+      touchPointer = false;
     };
 
     li.addEventListener('pointerup', endPointer);
@@ -941,9 +1013,10 @@ export function initChatUi({
       clearLong();
       resetSwipe();
       swiping = false;
+      touchPointer = false;
     });
 
-    // PC: right-click → reply + reaction menu
+    // PC: right-click → reply (own line) + reactions (+ unsend for mine)
     li.addEventListener('contextmenu', (ev) => {
       if (ev.target?.closest?.('a,button,audio,input,textarea,label')) return;
       ev.preventDefault();
@@ -1175,8 +1248,105 @@ export function initChatUi({
       li.addEventListener('click', () => openPeer(user));
       els.userList.appendChild(li);
     }
-    if (els.adminBar) els.adminBar.hidden = !sessionMe()?.is_admin;
+    if (els.adminBar) els.adminBar.hidden = !sessionMe()?.is_admin || usersTab !== 'friends';
     onUsersUpdated?.(users);
+  }
+
+  function setUsersTab(tab) {
+    usersTab = tab === 'requests' ? 'requests' : 'friends';
+    els.tabFriends?.classList.toggle('is-active', usersTab === 'friends');
+    els.tabRequests?.classList.toggle('is-active', usersTab === 'requests');
+    if (els.friendsPane) els.friendsPane.hidden = usersTab !== 'friends';
+    if (els.requestsPane) els.requestsPane.hidden = usersTab !== 'requests';
+    if (els.adminBar) els.adminBar.hidden = !sessionMe()?.is_admin || usersTab !== 'friends';
+    if (usersTab === 'requests') refreshFriendRequests().catch(() => {});
+  }
+
+  function setRequestBadge(count) {
+    if (!els.requestBadge) return;
+    const n = Number(count) || 0;
+    els.requestBadge.hidden = n <= 0;
+    els.requestBadge.textContent = n > 99 ? '99+' : String(n);
+  }
+
+  function renderFriendRequests() {
+    const incoming = friendRequests.incoming || [];
+    const outgoing = friendRequests.outgoing || [];
+    setRequestBadge(incoming.length);
+
+    if (els.incomingRequests) {
+      els.incomingRequests.innerHTML = '';
+      for (const req of incoming) {
+        const li = document.createElement('li');
+        li.className = 'chat-request-item';
+        const from = req.from_user || {};
+        li.innerHTML = `
+          <div class="chat-request-main">
+            <div class="chat-user-name">${escapeHtml(from.display_name || from.login_id || '상대')}</div>
+            <div class="chat-user-meta">${escapeHtml(from.login_id || '')}</div>
+          </div>
+        `;
+        const actions = document.createElement('div');
+        actions.className = 'chat-request-actions';
+        const accept = document.createElement('button');
+        accept.type = 'button';
+        accept.className = 'primary-btn';
+        accept.textContent = '수락';
+        accept.addEventListener('click', async () => {
+          try {
+            const data = await acceptFriendRequest(req.id);
+            if (Array.isArray(data?.users)) users = data.users;
+            await refreshFriendRequests();
+            renderUsers();
+          } catch (err) {
+            alert(err.message || '수락 실패');
+          }
+        });
+        const reject = document.createElement('button');
+        reject.type = 'button';
+        reject.className = 'ghost-btn';
+        reject.textContent = '거절';
+        reject.addEventListener('click', async () => {
+          try {
+            await rejectFriendRequest(req.id);
+            await refreshFriendRequests();
+          } catch (err) {
+            alert(err.message || '거절 실패');
+          }
+        });
+        actions.append(accept, reject);
+        li.appendChild(actions);
+        els.incomingRequests.appendChild(li);
+      }
+    }
+    if (els.incomingEmpty) els.incomingEmpty.hidden = incoming.length > 0;
+
+    if (els.outgoingRequests) {
+      els.outgoingRequests.innerHTML = '';
+      for (const req of outgoing) {
+        const li = document.createElement('li');
+        li.className = 'chat-request-item';
+        const to = req.to_user || {};
+        li.innerHTML = `
+          <div class="chat-request-main">
+            <div class="chat-user-name">${escapeHtml(to.display_name || to.login_id || '상대')}</div>
+            <div class="chat-user-meta">대기 중 · ${escapeHtml(to.login_id || '')}</div>
+          </div>
+        `;
+        els.outgoingRequests.appendChild(li);
+      }
+    }
+    if (els.outgoingEmpty) els.outgoingEmpty.hidden = outgoing.length > 0;
+  }
+
+  async function refreshFriendRequests() {
+    const data = await listFriendRequests();
+    friendRequests = {
+      incoming: data.incoming || [],
+      outgoing: data.outgoing || [],
+    };
+    renderFriendRequests();
+    return friendRequests;
   }
 
   function stickerCacheKey() {
@@ -1363,6 +1533,13 @@ export function initChatUi({
       if (event === 'message.updated' && payload?.message) {
         applyMessageUpdate(payload.message);
       }
+      if (event === 'message.deleted' && payload?.id) {
+        removeMessageById(payload.id);
+      }
+      if (event === 'friends.updated') {
+        refreshUsers().catch(() => {});
+        refreshFriendRequests().catch(() => {});
+      }
       if (event === 'poll.updated' && payload?.message) {
         replaceRichMessage(payload.message);
       }
@@ -1438,6 +1615,12 @@ export function initChatUi({
     } catch (err) {
       console.error('[chat unread]', err);
     }
+    try {
+      await refreshFriendRequests();
+    } catch (err) {
+      console.error('[chat friends]', err);
+    }
+    setUsersTab('friends');
     if (!lastInboxAt) lastInboxAt = new Date().toISOString();
     startPolling();
   }
@@ -1823,6 +2006,27 @@ export function initChatUi({
     } catch (err) {
       if (els.voteError) els.voteError.textContent = err?.message || '투표 생성 실패';
       else alert(err?.message || '투표 생성 실패');
+    }
+  });
+
+  els.tabFriends?.addEventListener('click', () => setUsersTab('friends'));
+  els.tabRequests?.addEventListener('click', () => setUsersTab('requests'));
+  els.friendRequestForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (els.friendRequestError) els.friendRequestError.textContent = '';
+    const loginId = els.friendRequestId?.value?.trim();
+    if (!loginId) return;
+    try {
+      const data = await sendFriendRequest(loginId);
+      if (els.friendRequestId) els.friendRequestId.value = '';
+      if (data?.accepted && Array.isArray(data.users)) {
+        users = data.users;
+        renderUsers();
+      }
+      await refreshFriendRequests();
+      if (data?.accepted) setUsersTab('friends');
+    } catch (err) {
+      if (els.friendRequestError) els.friendRequestError.textContent = err.message || '요청 실패';
     }
   });
 

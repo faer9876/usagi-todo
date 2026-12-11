@@ -228,6 +228,38 @@ export async function reactMessage(messageId, emoji) {
   });
 }
 
+export async function unsendMessage(messageId) {
+  return request(`/messages/${encodeURIComponent(messageId)}/unsend`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export async function listFriendRequests() {
+  return request('/friends/requests');
+}
+
+export async function sendFriendRequest(loginId) {
+  return request('/friends/request', {
+    method: 'POST',
+    body: JSON.stringify({ login_id: loginId }),
+  });
+}
+
+export async function acceptFriendRequest(requestId) {
+  return request(`/friends/requests/${encodeURIComponent(requestId)}/accept`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
+export async function rejectFriendRequest(requestId) {
+  return request(`/friends/requests/${encodeURIComponent(requestId)}/reject`, {
+    method: 'POST',
+    body: '{}',
+  });
+}
+
 export async function markRead(peerId) {
   return request('/messages/read', {
     method: 'POST',

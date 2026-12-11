@@ -120,17 +120,93 @@ ensureColumn('user_appearance', 'footer_marquee', 'footer_marquee integer not nu
 ensureColumn('user_appearance', 'filter', "filter text not null default 'all'");
 
 db.exec(`
-  create table if not exists message_reactions (
-    message_id text not null references messages(id) on delete cascade,
-    user_id text not null references profiles(id) on delete cascade,
-    emoji text not null,
+  create table if not exists friendships (
+    user_a text not null references profiles(id) on delete cascade,
+    user_b text not null references profiles(id) on delete cascade,
     created_at text not null,
-    primary key (message_id, user_id)
+    primary key (user_a, user_b),
+    check (user_a < user_b)
   );
-  create index if not exists message_reactions_msg_idx on message_reactions(message_id);
+  create index if not exists friendships_b_idx on friendships(user_b);
+
+  create table if not exists friend_requests (
+    id text primary key,
+    from_user_id text not null references profiles(id) on delete cascade,
+    to_user_id text not null references profiles(id) on delete cascade,
+    status text not null default 'pending',
+    created_at text not null,
+    updated_at text not null
+  );
+  create index if not exists friend_requests_to_idx on friend_requests(to_user_id, status);
+  create index if not exists friend_requests_from_idx on friend_requests(from_user_id, status);
 `);
 
+// Allow multiple reactions per user (migrate old single-reaction PK if needed).
+(() => {
+  const info = db.prepare(`pragma table_info(message_reactions)`).all();
+  if (!info.length) {
+    db.exec(`
+      create table message_reactions (
+        message_id text not null references messages(id) on delete cascade,
+        user_id text not null references profiles(id) on delete cascade,
+        emoji text not null,
+        created_at text not null,
+        primary key (message_id, user_id, emoji)
+      );
+      create index if not exists message_reactions_msg_idx on message_reactions(message_id);
+    `);
+    return;
+  }
+  const pk = db.prepare(`pragma table_info(message_reactions)`).all().filter((c) => c.pk > 0);
+  const pkNames = pk.map((c) => c.name).sort().join(',');
+  if (pkNames === 'emoji,message_id,user_id') return;
+  db.exec(`
+    create table if not exists message_reactions_new (
+      message_id text not null references messages(id) on delete cascade,
+      user_id text not null references profiles(id) on delete cascade,
+      emoji text not null,
+      created_at text not null,
+      primary key (message_id, user_id, emoji)
+    );
+    insert or ignore into message_reactions_new (message_id, user_id, emoji, created_at)
+      select message_id, user_id, emoji, created_at from message_reactions;
+    drop table message_reactions;
+    alter table message_reactions_new rename to message_reactions;
+    create index if not exists message_reactions_msg_idx on message_reactions(message_id);
+  `);
+})();
+
 const REACTION_EMOJIS = new Set(['❤️', '👍', '😂', '😢', '😮', '🔥', '👏', '🎉']);
+
+function friendPair(a, b) {
+  return a < b ? [a, b] : [b, a];
+}
+
+function areFriends(userId, otherId) {
+  if (!userId || !otherId || userId === otherId) return false;
+  const [a, b] = friendPair(userId, otherId);
+  return Boolean(
+    db.prepare('select 1 as ok from friendships where user_a = ? and user_b = ?').get(a, b)
+  );
+}
+
+function ensureFriendship(userId, otherId) {
+  if (!userId || !otherId || userId === otherId) return;
+  const [a, b] = friendPair(userId, otherId);
+  db.prepare(
+    `insert or ignore into friendships (user_a, user_b, created_at) values (?, ?, ?)`
+  ).run(a, b, nowIso());
+}
+
+function listFriendIds(userId) {
+  const rows = db
+    .prepare(
+      `select case when user_a = ? then user_b else user_a end as friend_id
+       from friendships where user_a = ? or user_b = ?`
+    )
+    .all(userId, userId, userId);
+  return rows.map((r) => r.friend_id);
+}
 
 function nowIso() {
   return new Date().toISOString();
@@ -183,6 +259,11 @@ function seedUsers() {
 
   // Remove old smoke-test spam.
   db.prepare(`delete from messages where body like 'hello from%'`).run();
+
+  const ybkim = db.prepare(`select id from profiles where login_id = 'ybkim'`).get();
+  const yelin = db.prepare(`select id from profiles where login_id = 'yelin'`).get();
+  if (ybkim?.id && yelin?.id) ensureFriendship(ybkim.id, yelin.id);
+
   console.log('[usagi-chat] profiles ready (admin=ybkim,yelin)');
 }
 
@@ -555,6 +636,31 @@ function listUsersExcept(userId) {
     .map(publicUser);
 }
 
+function listFriendsFor(userId) {
+  const ids = listFriendIds(userId);
+  if (!ids.length) return [];
+  const out = [];
+  for (const id of ids) {
+    const row = getProfileById(id);
+    if (row) out.push(publicUser(row));
+  }
+  out.sort((a, b) => String(a.login_id).localeCompare(String(b.login_id)));
+  return out;
+}
+
+function publicFriendRequest(row) {
+  const from = getProfileById(row.from_user_id);
+  const to = getProfileById(row.to_user_id);
+  return {
+    id: row.id,
+    status: row.status,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    from_user: from ? publicUser(from) : null,
+    to_user: to ? publicUser(to) : null,
+  };
+}
+
 app.get('/health', (_req, res) => {
   res.json({ ok: true });
 });
@@ -585,7 +691,7 @@ app.post('/auth/login', (req, res) => {
   res.json({
     token,
     user: me,
-    users: listUsersExcept(user.id),
+    users: listFriendsFor(user.id),
   });
 });
 
@@ -628,12 +734,146 @@ app.post('/auth/password', requireAuth, (req, res) => {
 app.get('/me', requireAuth, (req, res) => {
   res.json({
     user: req.user,
-    users: listUsersExcept(req.user.id),
+    users: listFriendsFor(req.user.id),
   });
 });
 
 app.get('/users', requireAuth, (req, res) => {
-  res.json({ users: listUsersExcept(req.user.id) });
+  // Chat roster is friends-only.
+  res.json({ users: listFriendsFor(req.user.id) });
+});
+
+app.get('/friends', requireAuth, (req, res) => {
+  res.json({ users: listFriendsFor(req.user.id) });
+});
+
+app.get('/friends/requests', requireAuth, (req, res) => {
+  const incoming = db
+    .prepare(
+      `select * from friend_requests
+       where to_user_id = ? and status = 'pending'
+       order by created_at desc`
+    )
+    .all(req.user.id)
+    .map(publicFriendRequest);
+  const outgoing = db
+    .prepare(
+      `select * from friend_requests
+       where from_user_id = ? and status = 'pending'
+       order by created_at desc`
+    )
+    .all(req.user.id)
+    .map(publicFriendRequest);
+  res.json({ incoming, outgoing });
+});
+
+app.post('/friends/request', requireAuth, (req, res) => {
+  const loginId = String(req.body?.login_id || '')
+    .trim()
+    .toLowerCase();
+  if (!loginId) {
+    res.status(400).json({ error: 'login_id required' });
+    return;
+  }
+  const target = db
+    .prepare('select id, login_id, display_name, is_admin from profiles where lower(login_id) = ?')
+    .get(loginId);
+  if (!target) {
+    res.status(404).json({ error: '사용자를 찾을 수 없어요' });
+    return;
+  }
+  if (target.id === req.user.id) {
+    res.status(400).json({ error: '자기 자신에게는 요청할 수 없어요' });
+    return;
+  }
+  if (areFriends(req.user.id, target.id)) {
+    res.status(400).json({ error: '이미 친구예요' });
+    return;
+  }
+  const pending = db
+    .prepare(
+      `select * from friend_requests
+       where status = 'pending' and (
+         (from_user_id = ? and to_user_id = ?) or
+         (from_user_id = ? and to_user_id = ?)
+       )`
+    )
+    .get(req.user.id, target.id, target.id, req.user.id);
+  if (pending) {
+    // If they already sent us a request, accept it.
+    if (pending.from_user_id === target.id && pending.to_user_id === req.user.id) {
+      const at = nowIso();
+      db.prepare(
+        `update friend_requests set status = 'accepted', updated_at = ? where id = ?`
+      ).run(at, pending.id);
+      ensureFriendship(req.user.id, target.id);
+      broadcast('friends.updated', { reason: 'accepted' }, [req.user.id, target.id]);
+      res.json({
+        ok: true,
+        accepted: true,
+        request: publicFriendRequest(
+          db.prepare('select * from friend_requests where id = ?').get(pending.id)
+        ),
+        users: listFriendsFor(req.user.id),
+      });
+      return;
+    }
+    res.status(400).json({ error: '이미 친구 요청이 있어요' });
+    return;
+  }
+  const at = nowIso();
+  const row = {
+    id: uuidv4(),
+    from_user_id: req.user.id,
+    to_user_id: target.id,
+    status: 'pending',
+    created_at: at,
+    updated_at: at,
+  };
+  db.prepare(
+    `insert into friend_requests (id, from_user_id, to_user_id, status, created_at, updated_at)
+     values (@id, @from_user_id, @to_user_id, @status, @created_at, @updated_at)`
+  ).run(row);
+  broadcast('friends.updated', { reason: 'requested' }, [req.user.id, target.id]);
+  res.status(201).json({ ok: true, request: publicFriendRequest(row) });
+});
+
+app.post('/friends/requests/:id/accept', requireAuth, (req, res) => {
+  const id = String(req.params.id || '');
+  const row = db.prepare('select * from friend_requests where id = ?').get(id);
+  if (!row || row.to_user_id !== req.user.id || row.status !== 'pending') {
+    res.status(404).json({ error: '요청을 찾을 수 없어요' });
+    return;
+  }
+  const at = nowIso();
+  db.prepare(
+    `update friend_requests set status = 'accepted', updated_at = ? where id = ?`
+  ).run(at, id);
+  ensureFriendship(row.from_user_id, row.to_user_id);
+  broadcast('friends.updated', { reason: 'accepted' }, [row.from_user_id, row.to_user_id]);
+  res.json({
+    ok: true,
+    request: publicFriendRequest(db.prepare('select * from friend_requests where id = ?').get(id)),
+    users: listFriendsFor(req.user.id),
+  });
+});
+
+app.post('/friends/requests/:id/reject', requireAuth, (req, res) => {
+  const id = String(req.params.id || '');
+  const row = db.prepare('select * from friend_requests where id = ?').get(id);
+  if (!row || row.to_user_id !== req.user.id || row.status !== 'pending') {
+    res.status(404).json({ error: '요청을 찾을 수 없어요' });
+    return;
+  }
+  const at = nowIso();
+  db.prepare(
+    `update friend_requests set status = 'rejected', updated_at = ? where id = ?`
+  ).run(at, id);
+  broadcast('friends.updated', { reason: 'rejected' }, [row.from_user_id, row.to_user_id]);
+  res.json({
+    ok: true,
+    request: publicFriendRequest(db.prepare('select * from friend_requests where id = ?').get(id)),
+  });
 });
 
 app.post('/admin/users', requireAuth, requireAdmin, (req, res) => {
@@ -673,7 +913,7 @@ app.post('/presence/heartbeat', requireAuth, (req, res) => {
   setPresence(req.user.id, true);
   res.json({
     ok: true,
-    users: listUsersExcept(req.user.id),
+    users: listFriendsFor(req.user.id),
   });
 });
 
@@ -729,6 +969,10 @@ app.post('/messages', requireAuth, (req, res) => {
   const peerId = String(req.body?.peer_id || req.body?.recipient_id || '');
   if (!peerId || !getProfileById(peerId)) {
     res.status(400).json({ error: 'peer_id required' });
+    return;
+  }
+  if (!areFriends(req.user.id, peerId)) {
+    res.status(403).json({ error: '친구가 된 상대에게만 채팅할 수 있어요' });
     return;
   }
   const rawKind = String(req.body?.kind || 'text');
@@ -843,20 +1087,19 @@ app.post('/messages/:id/react', requireAuth, (req, res) => {
     return;
   }
   const existing = db
-    .prepare('select emoji from message_reactions where message_id = ? and user_id = ?')
-    .get(messageId, req.user.id);
-  if (existing?.emoji === emoji) {
-    db.prepare('delete from message_reactions where message_id = ? and user_id = ?').run(
-      messageId,
-      req.user.id
-    );
+    .prepare(
+      `select 1 as ok from message_reactions
+       where message_id = ? and user_id = ? and emoji = ?`
+    )
+    .get(messageId, req.user.id, emoji);
+  if (existing) {
+    db.prepare(
+      `delete from message_reactions where message_id = ? and user_id = ? and emoji = ?`
+    ).run(messageId, req.user.id, emoji);
   } else {
     db.prepare(
       `insert into message_reactions (message_id, user_id, emoji, created_at)
-       values (?, ?, ?, ?)
-       on conflict(message_id, user_id) do update set
-         emoji = excluded.emoji,
-         created_at = excluded.created_at`
+       values (?, ?, ?, ?)`
     ).run(messageId, req.user.id, emoji, nowIso());
   }
   const message = publicMessage(
@@ -866,6 +1109,25 @@ app.post('/messages/:id/react', requireAuth, (req, res) => {
   const peerId = message.sender_id === req.user.id ? message.recipient_id : message.sender_id;
   broadcast('message.updated', { message }, [req.user.id, peerId].filter(Boolean));
   res.json({ message });
+});
+
+app.post('/messages/:id/unsend', requireAuth, (req, res) => {
+  const messageId = String(req.params.id || '');
+  const row = db.prepare('select * from messages where id = ?').get(messageId);
+  if (!row || row.sender_id !== req.user.id) {
+    res.status(404).json({ error: '메시지를 찾을 수 없어요' });
+    return;
+  }
+  const peerId = row.recipient_id;
+  db.prepare('delete from message_reactions where message_id = ?').run(messageId);
+  db.prepare('delete from poll_votes where message_id = ?').run(messageId);
+  db.prepare('delete from messages where id = ?').run(messageId);
+  broadcast(
+    'message.deleted',
+    { id: messageId, peer_id: peerId, sender_id: req.user.id },
+    [req.user.id, peerId].filter(Boolean)
+  );
+  res.json({ ok: true, id: messageId });
 });
 
 app.post('/messages/read', requireAuth, (req, res) => {
@@ -1208,6 +1470,10 @@ app.post('/media', requireAuth, (req, res) => {
     const peerId = String(req.body?.peer_id || '');
     if (!peerId || !getProfileById(peerId)) {
       res.status(400).json({ error: 'peer_id required' });
+      return;
+    }
+    if (!areFriends(req.user.id, peerId)) {
+      res.status(403).json({ error: '친구가 된 상대에게만 채팅할 수 있어요' });
       return;
     }
     const mediaKind = classifyMedia(req.file.mimetype, req.body?.media_kind);

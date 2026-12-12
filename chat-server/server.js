@@ -1595,6 +1595,11 @@ app.use('/stickers', express.static(STICKER_DIR, { index: false, redirect: false
 app.use('/files', express.static(FILES_DIR, { index: false, redirect: false }));
 app.use('/appearance', express.static(APPEARANCE_DIR, { index: false, redirect: false }));
 
+server.on('error', (err) => {
+  console.error(`[usagi-chat] listen error: ${err?.code || err?.message || err}`);
+  process.exit(1);
+});
+
 server.listen(PORT, HOST, () => {
   console.log(`[usagi-chat] listening on http://${HOST}:${PORT}`);
   pushApi.startWorker(15 * 1000);

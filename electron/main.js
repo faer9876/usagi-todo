@@ -705,21 +705,13 @@ function writeSettings(settings) {
 
 function maybeReactivateRepeatingTodos() {
   const now = new Date();
-  if (now.getHours() < 8) {
-    return false;
-  }
   const todayKey = localDateKey(now);
-  const settings = readSettings();
-  if (settings.lastRepeatReactivateDate === todayKey) {
-    return false;
-  }
-
   const store = readStore();
   const result = reactivateCompletedRepeating(store.todos || [], now);
-  writeSettings({ lastRepeatReactivateDate: todayKey });
   if (!result.changed) {
     return false;
   }
+  writeSettings({ lastRepeatReactivateDate: todayKey });
   writeStore({ todos: result.list });
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('todos:changed', result.list);

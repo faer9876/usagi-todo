@@ -598,6 +598,11 @@ async function loadTodos() {
   } catch (err) {
     console.error('[todos sync load]', err);
   }
+  const reactivated = reactivateCompletedRepeating(todos, new Date());
+  if (reactivated.changed) {
+    todos = reactivated.list;
+    await persist();
+  }
 }
 
 let searchQuery = '';
@@ -1709,20 +1714,14 @@ function adaptMobileChrome() {
 }
 
 async function applyRepeatReactivation() {
-  // Electron main handles the 08:00 daily pass; this covers browser/dev and late loads.
   const now = new Date();
-  if (now.getHours() < 8) return;
-  if (api?.getFooterSettings) {
-    // Main process owns store persistence when Electron API is present.
-    return;
-  }
-  const todayKey = localDateKey(now);
-  if (readScoped(REACTIVATE_DATE_KEY) === todayKey) return;
   const result = reactivateCompletedRepeating(todos, now);
-  writeScoped(REACTIVATE_DATE_KEY, todayKey);
-  if (!result.changed) return;
+  if (!result.changed) return false;
   todos = result.list;
+  writeScoped(REACTIVATE_DATE_KEY, localDateKey(now));
   await persist();
+  render();
+  return true;
 }
 
 async function initUpdateCheck() {
@@ -2179,6 +2178,17 @@ async function init() {
       loadTodos();
     }
   });
+
+  // Ensure repeating todos reactivate promptly on day rollover / window focus
+  window.addEventListener('focus', () => {
+    applyRepeatReactivation().catch(() => {});
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) applyRepeatReactivation().catch(() => {});
+  });
+  setInterval(() => {
+    applyRepeatReactivation().catch(() => {});
+  }, 60 * 1000);
 }
 
 init();

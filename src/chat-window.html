@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#f0c94a" />
+    <meta name="theme-color" content="#f5cf5b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="UsagiTodo" />
@@ -21,6 +21,9 @@
   <body class="chat-window-body app-body">
     <div class="app-login-gate" id="appLoginGate" hidden>
       <form id="appLoginForm" class="app-login-card" autocomplete="on">
+        <div class="login-mascot" aria-hidden="true">
+          <img src="./assets/usagi-avatar.png" alt="Usagi" />
+        </div>
         <h1>Usagi Chat</h1>
         <p class="hint">아이디와 비밀번호를 입력하세요</p>
         <p class="hint app-login-server" id="appLoginServerHint" hidden></p>
@@ -44,7 +47,10 @@
     <div class="chat-window-shell" id="appShell" hidden>
       <aside class="chat-panel chat-panel-window open" id="chatPanel" aria-label="채팅">
         <div class="chat-panel-header">
-          <strong id="chatPanelTitle">채팅</strong>
+          <div class="chat-header-brand">
+            <img src="./assets/usagi-avatar.png" alt="" class="chat-header-avatar" aria-hidden="true" />
+            <strong id="chatPanelTitle">채팅</strong>
+          </div>
           <button type="button" class="ghost-btn" id="chatCloseBtn">닫기</button>
         </div>
 
@@ -98,6 +104,14 @@
             <button type="button" class="ghost-btn" id="chatBackBtn">←</button>
             <span id="chatPeerName">상대</span>
             <span class="chat-peer-status" id="chatPeerStatus">오프라인</span>
+            <button type="button" class="chat-search-toggle" id="chatSearchToggle" title="대화 검색" aria-label="대화 검색">검색</button>
+          </div>
+          <div class="chat-search-bar" id="chatSearchBar" hidden>
+            <input type="search" id="chatSearchInput" class="chat-search-input" placeholder="대화 내용 검색…" autocomplete="off" />
+            <span class="chat-search-count" id="chatSearchCount"></span>
+            <button type="button" class="chat-search-nav" id="chatSearchPrev" aria-label="이전 결과">▲</button>
+            <button type="button" class="chat-search-nav" id="chatSearchNext" aria-label="다음 결과">▼</button>
+            <button type="button" class="chat-search-nav" id="chatSearchClose" aria-label="검색 닫기">×</button>
           </div>
           <div class="chat-messages-wrap">
             <ul id="chatMessages" class="chat-messages"></ul>

@@ -21,8 +21,62 @@ import {
   rejectFriendRequest,
   connectSocket,
   logout as apiLogout,
+  fetchTodosRemote,
+  saveTodosRemote,
 } from './api.js';
 import { getChatBaseUrl } from './config.js';
+import { showToast } from '../theme.js';
+import usagiOkUrl from '../assets/stickers/usagi-ok.png';
+import usagiCheerUrl from '../assets/stickers/usagi-cheer.png';
+import usagiThanksUrl from '../assets/stickers/usagi-thanks.png';
+import usagiRestUrl from '../assets/stickers/usagi-rest.png';
+
+const BUILTIN_USAGI_STICKERS = [
+  { key: 'ok', label: '[우사기] OK!', url: usagiOkUrl, filename: 'usagi-ok.png' },
+  { key: 'cheer', label: '[우사기] 화이팅!', url: usagiCheerUrl, filename: 'usagi-cheer.png' },
+  { key: 'thanks', label: '[우사기] 감사해요', url: usagiThanksUrl, filename: 'usagi-thanks.png' },
+  { key: 'rest', label: '[우사기] Zzz', url: usagiRestUrl, filename: 'usagi-rest.png' },
+];
+
+function appendLinkifiedText(container, text) {
+  const str = String(text || '');
+  const urlRe = /(https?:\/\/[^\s<>"']+)/g;
+  let lastIdx = 0;
+  let m;
+  while ((m = urlRe.exec(str)) !== null) {
+    if (m.index > lastIdx) {
+      container.appendChild(document.createTextNode(str.slice(lastIdx, m.index)));
+    }
+    const rawUrl = m[0];
+    const cleanUrl = rawUrl.replace(/[),.!?;:]+$/, '');
+    const trailing = rawUrl.slice(cleanUrl.length);
+    const a = document.createElement('a');
+    a.href = cleanUrl;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.className = 'chat-auto-link';
+    a.textContent = cleanUrl;
+    container.appendChild(a);
+    if (trailing) container.appendChild(document.createTextNode(trailing));
+    lastIdx = m.index + rawUrl.length;
+  }
+  if (lastIdx < str.length) {
+    container.appendChild(document.createTextNode(str.slice(lastIdx)));
+  }
+}
+
+function getDateKey(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatDateDivider(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
+  return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${weekdays[d.getDay()]})`;
+}
 import {
   buildRouletteResult,
   buildLadderResult,
@@ -798,8 +852,10 @@ export function initChatUi({
     root.className = 'chat-reaction-picker';
     root.hidden = true;
     root.innerHTML = `
-      <div class="chat-reaction-picker-row">
+      <div class="chat-reaction-picker-row chat-reaction-picker-actions">
         <button type="button" class="chat-reaction-reply" data-action="reply">답장</button>
+        <button type="button" class="chat-reaction-act" data-action="copy">복사</button>
+        <button type="button" class="chat-reaction-act" data-action="todo">할 일 추가</button>
       </div>
       <div class="chat-reaction-picker-row chat-reaction-picker-emojis">
         ${REACTION_EMOJIS.map(
@@ -819,6 +875,24 @@ export function initChatUi({
         const target = pickerMsg;
         hideReactionPicker();
         if (target) setReplyTarget(target);
+        return;
+      }
+      const copyBtn = ev.target?.closest?.('[data-action="copy"]');
+      if (copyBtn) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const target = pickerMsg;
+        hideReactionPicker();
+        if (target) copyMessageText(target);
+        return;
+      }
+      const todoBtn = ev.target?.closest?.('[data-action="todo"]');
+      if (todoBtn) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const target = pickerMsg;
+        hideReactionPicker();
+        if (target) addMessageToTodo(target);
         return;
       }
       const unsendBtn = ev.target?.closest?.('[data-action="unsend"]');
@@ -868,6 +942,81 @@ export function initChatUi({
     top = Math.max(pad, Math.min(top, window.innerHeight - height - pad));
     picker.style.left = `${Math.round(left)}px`;
     picker.style.top = `${Math.round(top)}px`;
+  }
+
+  function extractMessageText(msg) {
+    if (!msg) return '';
+    if (msg.body && String(msg.body).trim()) return String(msg.body).trim();
+    if (msg.kind === 'file' && msg.file?.name) return msg.file.name;
+    if (msg.kind === 'image' && msg.file?.name) return `[이미지] ${msg.file.name}`;
+    if (msg.kind === 'sticker' && msg.sticker?.label) return msg.sticker.label;
+    return '';
+  }
+
+  async function copyMessageText(msg) {
+    const text = extractMessageText(msg);
+    if (!text) {
+      showToast('복사할 텍스트가 없어요', { duration: 2000 });
+      return;
+    }
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      showToast('메시지를 복사했어요', { duration: 2000 });
+    } catch {
+      showToast('복사에 실패했어요', { duration: 2000 });
+    }
+  }
+
+  async function addMessageToTodo(msg) {
+    const text = extractMessageText(msg);
+    if (!text) {
+      showToast('할 일로 등록할 내용이 없어요', { duration: 2200 });
+      return;
+    }
+    const title = text.replace(/\s+/g, ' ').slice(0, 120);
+    if (typeof window.__usagiAddTodoFromChat === 'function') {
+      await window.__usagiAddTodoFromChat(title);
+      return;
+    }
+    try {
+      const remote = await fetchTodosRemote();
+      const list = Array.isArray(remote?.todos) ? remote.todos.slice() : [];
+      const minOrder = list.reduce((m, t) => (Number.isFinite(t.order) ? Math.min(m, t.order) : m), 0);
+      list.unshift({
+        id: uid(),
+        title,
+        done: false,
+        important: false,
+        color: '#f0c94a',
+        startDate: null,
+        endDate: null,
+        remindAt: null,
+        repeat: { type: 'none' },
+        notified: false,
+        order: minOrder - 1,
+        createdAt: Date.now(),
+      });
+      await saveTodosRemote(list);
+      try {
+        localStorage.setItem('usagi_todo_sync_ping_v1', String(Date.now()));
+      } catch {
+        /* ignore */
+      }
+      showToast('할 일에 추가했어요! 🐰', { duration: 2500 });
+    } catch (err) {
+      showToast(err?.message || '할 일 추가에 실패했어요', { duration: 2500 });
+    }
   }
 
   function showReactionPicker(li, msg, point) {
@@ -1067,10 +1216,14 @@ export function initChatUi({
     root.className = 'chat-image-lightbox';
     root.hidden = true;
     root.innerHTML = `
-      <button type="button" class="chat-image-lightbox-close" aria-label="닫기">×</button>
+      <div class="chat-image-lightbox-bar">
+        <a class="chat-image-lightbox-dl" download target="_blank" rel="noopener">저장</a>
+        <button type="button" class="chat-image-lightbox-close" aria-label="닫기">×</button>
+      </div>
       <img class="chat-image-lightbox-img" alt="" />
     `;
     const img = root.querySelector('.chat-image-lightbox-img');
+    const dlLink = root.querySelector('.chat-image-lightbox-dl');
     const closeBtn = root.querySelector('.chat-image-lightbox-close');
     const close = () => {
       root.hidden = true;
@@ -1097,7 +1250,7 @@ export function initChatUi({
       lastTap = now;
     });
     document.body.appendChild(root);
-    imageLightbox = { root, img, close, isConnected: true };
+    imageLightbox = { root, img, dlLink, close, isConnected: true };
     return imageLightbox;
   }
 
@@ -1108,9 +1261,15 @@ export function initChatUi({
       box.img.src = src;
       box.img.alt = alt || 'image';
     }
+    if (box.dlLink) {
+      box.dlLink.href = src;
+      box.dlLink.download = alt || 'usagi-image.png';
+    }
     box.root.hidden = false;
     document.body.classList.add('chat-lightbox-open');
   }
+
+  let lastRenderedDateKey = '';
 
   function appendMessage(msg, mine, { forceScroll = false } = {}) {
     if (!els.messages || !msg) return;
@@ -1121,6 +1280,19 @@ export function initChatUi({
     }
     const nearBottom = isNearBottom();
     const composing = isComposing();
+
+    const dateKey = getDateKey(msg.created_at);
+    if (dateKey && dateKey !== lastRenderedDateKey) {
+      const divider = document.createElement('li');
+      divider.className = 'chat-date-divider';
+      divider.dataset.dateKey = dateKey;
+      const pill = document.createElement('span');
+      pill.textContent = formatDateDivider(msg.created_at);
+      divider.appendChild(pill);
+      els.messages.appendChild(divider);
+      lastRenderedDateKey = dateKey;
+    }
+
     const li = document.createElement('li');
     li.className = `chat-bubble${mine ? ' mine' : ''}`;
     li.dataset.id = msg.id;
@@ -1177,7 +1349,7 @@ export function initChatUi({
       li.classList.add('is-rich');
       li.appendChild(renderRichMessage(msg));
     } else {
-      li.appendChild(document.createTextNode(msg.body || ''));
+      appendLinkifiedText(li, msg.body || '');
     }
 
     const foot = document.createElement('div');
@@ -1376,6 +1548,37 @@ export function initChatUi({
     }
   }
 
+  async function sendBuiltinUsagiSticker(preset) {
+    if (!peer || !preset) return;
+    try {
+      let existing = stickers.find((s) => s.label === preset.label);
+      if (!existing) {
+        const res = await fetch(preset.url);
+        const blob = await res.blob();
+        const file = new File([blob], preset.filename, { type: 'image/png' });
+        const uploaded = await uploadSticker(file, preset.label);
+        existing = uploaded?.sticker;
+        if (existing) {
+          stickers = [existing, ...stickers.filter((s) => s.id !== existing.id)];
+          writeStickerCache(stickers);
+        }
+      }
+      if (!existing?.id) throw new Error('스티커 준비 실패');
+      const { message } = await sendMessage({
+        peer_id: peer.id,
+        kind: 'sticker',
+        sticker_id: existing.id,
+        client_msg_id: uid(),
+        reply_to_id: takeReplyToId(),
+      });
+      appendMessage(message, true);
+      els.stickerPanel?.classList.remove('open');
+      els.stickerBtn?.classList.remove('is-active');
+    } catch (err) {
+      alert(err.message || '전송 실패');
+    }
+  }
+
   function renderStickers() {
     if (!els.stickerList) return;
     els.stickerList.innerHTML = '';
@@ -1388,7 +1591,25 @@ export function initChatUi({
     add.addEventListener('click', () => els.stickerUpload?.click());
     els.stickerList.appendChild(add);
 
+    const builtinLabels = new Set(BUILTIN_USAGI_STICKERS.map((p) => p.label));
+    for (const preset of BUILTIN_USAGI_STICKERS) {
+      const wrap = document.createElement('div');
+      wrap.className = 'chat-sticker-item is-builtin';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chat-sticker-send';
+      btn.title = preset.label;
+      const img = document.createElement('img');
+      img.src = preset.url;
+      img.alt = preset.label;
+      btn.appendChild(img);
+      btn.addEventListener('click', () => sendBuiltinUsagiSticker(preset));
+      wrap.appendChild(btn);
+      els.stickerList.appendChild(wrap);
+    }
+
     for (const sticker of stickers) {
+      if (builtinLabels.has(sticker.label)) continue;
       const wrap = document.createElement('div');
       wrap.className = 'chat-sticker-item';
       const btn = document.createElement('button');
@@ -1466,10 +1687,97 @@ export function initChatUi({
     renderUsers();
   }
 
+  let chatSearchMatches = [];
+  let chatSearchIdx = -1;
+
+  function clearChatSearch() {
+    chatSearchMatches.forEach((el) => el.classList.remove('chat-search-hit', 'chat-search-current'));
+    chatSearchMatches = [];
+    chatSearchIdx = -1;
+    const countEl = document.getElementById('chatSearchCount');
+    if (countEl) countEl.textContent = '';
+  }
+
+  function runChatSearch(query) {
+    clearChatSearch();
+    const q = String(query || '').trim().toLowerCase();
+    const countEl = document.getElementById('chatSearchCount');
+    if (!q || !els.messages) return;
+    const bubbles = Array.from(els.messages.querySelectorAll('.chat-bubble:not(.is-sticker)'));
+    chatSearchMatches = bubbles.filter((b) => String(b.textContent || '').toLowerCase().includes(q));
+    chatSearchMatches.forEach((b) => b.classList.add('chat-search-hit'));
+    if (!chatSearchMatches.length) {
+      if (countEl) countEl.textContent = '0/0';
+      return;
+    }
+    chatSearchIdx = chatSearchMatches.length - 1;
+    focusChatSearchMatch();
+  }
+
+  function focusChatSearchMatch() {
+    const countEl = document.getElementById('chatSearchCount');
+    chatSearchMatches.forEach((b) => b.classList.remove('chat-search-current'));
+    if (chatSearchIdx < 0 || chatSearchIdx >= chatSearchMatches.length) {
+      if (countEl) countEl.textContent = '';
+      return;
+    }
+    const target = chatSearchMatches[chatSearchIdx];
+    target.classList.add('chat-search-current');
+    target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (countEl) countEl.textContent = `${chatSearchIdx + 1}/${chatSearchMatches.length}`;
+  }
+
+  (function bindChatSearch() {
+    const toggle = document.getElementById('chatSearchToggle');
+    const bar = document.getElementById('chatSearchBar');
+    const input = document.getElementById('chatSearchInput');
+    const prev = document.getElementById('chatSearchPrev');
+    const next = document.getElementById('chatSearchNext');
+    const close = document.getElementById('chatSearchClose');
+    if (!toggle || !bar || !input) return;
+
+    const closeBar = () => {
+      bar.hidden = true;
+      input.value = '';
+      clearChatSearch();
+    };
+
+    toggle.addEventListener('click', () => {
+      bar.hidden = !bar.hidden;
+      if (!bar.hidden) input.focus();
+      else closeBar();
+    });
+    close?.addEventListener('click', closeBar);
+    input.addEventListener('input', () => runChatSearch(input.value));
+    input.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        closeBar();
+      } else if (ev.key === 'Enter' && chatSearchMatches.length) {
+        ev.preventDefault();
+        chatSearchIdx = ev.shiftKey
+          ? (chatSearchIdx - 1 + chatSearchMatches.length) % chatSearchMatches.length
+          : (chatSearchIdx + 1) % chatSearchMatches.length;
+        focusChatSearchMatch();
+      }
+    });
+    prev?.addEventListener('click', () => {
+      if (!chatSearchMatches.length) return;
+      chatSearchIdx = (chatSearchIdx - 1 + chatSearchMatches.length) % chatSearchMatches.length;
+      focusChatSearchMatch();
+    });
+    next?.addEventListener('click', () => {
+      if (!chatSearchMatches.length) return;
+      chatSearchIdx = (chatSearchIdx + 1) % chatSearchMatches.length;
+      focusChatSearchMatch();
+    });
+  })();
+
   async function loadHistory() {
     if (!peer) return '';
     const data = await listMessages(peer.id);
     if (els.messages) els.messages.innerHTML = '';
+    lastRenderedDateKey = '';
+    clearChatSearch();
     clearNewMsgState();
     let lastAt = '';
     for (const msg of data.messages || []) {

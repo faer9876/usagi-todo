@@ -1,4 +1,12 @@
-import usagiBgUrl from './assets/usagi-bg.svg';
+import usagiBgUrl from './assets/usagi-bg.png';
+import {
+  initAppearancePrefs,
+  applyTheme,
+  getSavedTheme,
+  applyFontSize,
+  getSavedFontSize,
+  showToast,
+} from './theme.js';
 import {
   WEEKDAY_LABELS,
   normalizeRepeat,
@@ -127,6 +135,17 @@ const els = {
   endDate: document.getElementById('todoEndDate'),
   list: document.getElementById('todoList'),
   empty: document.getElementById('emptyState'),
+  emptyText: document.getElementById('emptyStateText'),
+  todoProgressFill: document.getElementById('todoProgressFill'),
+  todoProgressText: document.getElementById('todoProgressText'),
+  clearDoneBtn: document.getElementById('clearDoneBtn'),
+  todoSearchInput: document.getElementById('todoSearchInput'),
+  todoSearchClear: document.getElementById('todoSearchClear'),
+  quickAddForm: document.getElementById('quickAddForm'),
+  quickAddInput: document.getElementById('quickAddInput'),
+  quickAddImportant: document.getElementById('quickAddImportant'),
+  themePresetGroup: document.getElementById('themePresetGroup'),
+  fontSizeGroup: document.getElementById('fontSizeGroup'),
   bgImage: document.getElementById('bgImage'),
   bgToggle: document.getElementById('bgToggle'),
   bgDialog: document.getElementById('bgDialog'),
@@ -581,21 +600,55 @@ async function loadTodos() {
   }
 }
 
+let searchQuery = '';
+
+function computeDdayBadge(todo) {
+  if (todo.done) return null;
+  let targetDay = null;
+  if (todo.endDate) {
+    const parts = String(todo.endDate).split('-').map(Number);
+    if (parts.length === 3 && parts.every(Number.isFinite)) {
+      targetDay = new Date(parts[0], parts[1] - 1, parts[2]);
+    }
+  } else if (todo.remindAt) {
+    const d = new Date(todo.remindAt);
+    if (!Number.isNaN(d.getTime())) {
+      targetDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+    }
+  }
+  if (!targetDay) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((targetDay.getTime() - today.getTime()) / 86400000);
+  if (diffDays < 0) return { label: `지연 D+${Math.abs(diffDays)}`, kind: 'overdue' };
+  if (diffDays === 0) return { label: 'D-Day', kind: 'today' };
+  if (diffDays <= 3) return { label: `D-${diffDays}`, kind: 'soon' };
+  return null;
+}
+
 function filteredTodos() {
+  let base;
   switch (filter) {
     case 'all':
       // 완료 제외 모든 일정
-      return todos.filter((t) => !t.done);
+      base = todos.filter((t) => !t.done);
+      break;
     case 'active':
       // 기간에 오늘이 포함되는 미완료 일정
-      return todos.filter((t) => !t.done && isActiveOnDate(t));
+      base = todos.filter((t) => !t.done && isActiveOnDate(t));
+      break;
     case 'done':
-      return todos.filter((t) => t.done);
+      base = todos.filter((t) => t.done);
+      break;
     case 'important':
-      return todos.filter((t) => t.important && !t.done);
+      base = todos.filter((t) => t.important && !t.done);
+      break;
     default:
-      return todos.slice();
+      base = todos.slice();
   }
+  const q = searchQuery.trim().toLowerCase();
+  if (!q) return base;
+  return base.filter((t) => String(t.title || '').toLowerCase().includes(q));
 }
 
 /** due | missed | false — overdue beyond catch-up is cleared without notify. */
@@ -614,11 +667,36 @@ function initialNotifiedFlag(remindAt, repeat) {
   return reminderDueState(remindAt) !== false;
 }
 
+function updateProgressBar() {
+  const total = todos.length;
+  const doneCount = todos.filter((t) => t.done).length;
+  const pct = total > 0 ? Math.round((doneCount / total) * 100) : 0;
+  if (els.todoProgressFill) els.todoProgressFill.style.width = `${pct}%`;
+  if (els.todoProgressText) {
+    els.todoProgressText.textContent = total > 0 ? `${doneCount}/${total} 완료 (${pct}%)` : '0/0 완료';
+  }
+  if (els.clearDoneBtn) {
+    els.clearDoneBtn.hidden = doneCount === 0;
+  }
+}
+
 function render() {
+  updateProgressBar();
   const items = filteredTodos().sort((a, b) => compareTodos(a, b));
 
   els.list.innerHTML = '';
   els.empty.classList.toggle('visible', items.length === 0);
+  if (els.emptyText) {
+    if (searchQuery.trim()) {
+      els.emptyText.textContent = `'${searchQuery.trim()}' 검색 결과가 없어요.`;
+    } else if (filter === 'done') {
+      els.emptyText.textContent = '아직 완료한 일정이 없어요. 하나씩 체크해 볼까요?';
+    } else if (filter === 'important') {
+      els.emptyText.textContent = '중요 표시된 일정이 없어요.';
+    } else {
+      els.emptyText.textContent = '아직 일정이 없어요. 위에서 빠르게 추가해 보세요!';
+    }
+  }
 
   for (const todo of items) {
     const li = document.createElement('li');
@@ -651,8 +729,15 @@ function render() {
     meta.className = 'todo-meta';
     if (todo.important) {
       const badge = document.createElement('span');
-      badge.className = 'badge';
+      badge.className = 'badge badge-important';
       badge.textContent = '중요';
+      meta.appendChild(badge);
+    }
+    const dday = computeDdayBadge(todo);
+    if (dday) {
+      const badge = document.createElement('span');
+      badge.className = `badge badge-dday is-${dday.kind}`;
+      badge.textContent = dday.label;
       meta.appendChild(badge);
     }
     const periodLabel = formatPeriodLabel(todo);
@@ -745,12 +830,76 @@ async function addTodo(event) {
   }
 }
 
+const USAGI_CHEERS = [
+  '야하~ 하나 완료! 잘했어요 ✨',
+  '우사기가 박수쳐요! 멋져요 🐰',
+  '척척 해내는 중! 화이팅 💛',
+  '완료 체크! 다음 일정도 가볍게 ✨',
+];
+
+function spawnSparkles(anchorEl) {
+  const rect = anchorEl?.getBoundingClientRect?.();
+  const cx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+  const cy = rect ? rect.top + rect.height / 2 : window.innerHeight / 2;
+  const symbols = ['✦', '★', '💛', '✨'];
+  for (let i = 0; i < 6; i += 1) {
+    const sp = document.createElement('span');
+    sp.className = 'usagi-sparkle';
+    sp.textContent = symbols[i % symbols.length];
+    const angle = (Math.PI * 2 * i) / 6 + (Math.random() - 0.5) * 0.4;
+    const dist = 24 + Math.random() * 24;
+    sp.style.left = `${cx}px`;
+    sp.style.top = `${cy}px`;
+    sp.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
+    sp.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist - 10)}px`);
+    document.body.appendChild(sp);
+    setTimeout(() => sp.remove(), 680);
+  }
+}
+
+async function quickAddTodo(title, { important = false } = {}) {
+  const clean = String(title || '').trim();
+  if (!clean) return false;
+  const created = {
+    id: uid(),
+    title: clean.slice(0, 120),
+    done: false,
+    important: Boolean(important),
+    color: DEFAULT_COLOR,
+    startDate: null,
+    endDate: null,
+    remindAt: null,
+    repeat: { type: 'none' },
+    notified: false,
+    order: nextOrderValue(),
+    createdAt: Date.now(),
+  };
+  placeTodoByCategory(created);
+  await persist();
+  render();
+  return true;
+}
+
+window.__usagiAddTodoFromChat = async (title) => {
+  const ok = await quickAddTodo(title);
+  if (ok) showToast('채팅 내용을 할 일에 추가했어요! 🐰');
+  return ok;
+};
+
 async function toggleDone(id) {
   const todo = todos.find((t) => t.id === id);
   if (!todo) return;
+  const itemEl = els.list?.querySelector(`[data-id="${id}"] .check-btn`);
   todo.done = !todo.done;
   if (todo.done) {
     todo.completedAt = new Date().toISOString();
+    spawnSparkles(itemEl);
+    const remaining = todos.filter((t) => !t.done).length;
+    if (remaining === 0 && todos.length > 0) {
+      showToast('모든 일정을 완료했어요! 우사기가 최고래요 🎉');
+    } else {
+      showToast(USAGI_CHEERS[Math.floor(Math.random() * USAGI_CHEERS.length)], { duration: 2200 });
+    }
   } else {
     todo.completedAt = null;
   }
@@ -759,9 +908,41 @@ async function toggleDone(id) {
 }
 
 async function removeTodo(id) {
-  todos = todos.filter((t) => t.id !== id);
+  const idx = todos.findIndex((t) => t.id === id);
+  if (idx === -1) return;
+  const [removed] = todos.splice(idx, 1);
   await persist();
   render();
+  showToast(`'${removed.title}' 삭제됨`, {
+    actionLabel: '실행 취소',
+    duration: 5000,
+    onAction: async () => {
+      if (todos.some((t) => t.id === removed.id)) return;
+      todos.splice(Math.min(idx, todos.length), 0, removed);
+      await persist();
+      render();
+      showToast('삭제를 되돌렸어요 🐰', { duration: 2000 });
+    },
+  });
+}
+
+async function clearDoneTodos() {
+  const doneItems = todos.filter((t) => t.done);
+  if (!doneItems.length) return;
+  const snapshot = todos.slice();
+  todos = todos.filter((t) => !t.done);
+  await persist();
+  render();
+  showToast(`완료 일정 ${doneItems.length}건 정리됨`, {
+    actionLabel: '실행 취소',
+    duration: 5000,
+    onAction: async () => {
+      todos = snapshot;
+      await persist();
+      render();
+      showToast('완료 일정을 복구했어요 🐰', { duration: 2000 });
+    },
+  });
 }
 
 function openEdit(todo) {
@@ -1928,6 +2109,76 @@ async function init() {
       render();
     });
   }
+
+  // Appearance prefs (theme presets + font size)
+  initAppearancePrefs();
+  function syncPrefButtons() {
+    const curTheme = getSavedTheme();
+    const curFont = getSavedFontSize();
+    els.themePresetGroup?.querySelectorAll('[data-theme-opt]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.themeOpt === curTheme);
+    });
+    els.fontSizeGroup?.querySelectorAll('[data-font-opt]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.fontOpt === curFont);
+    });
+  }
+  syncPrefButtons();
+  els.themePresetGroup?.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('[data-theme-opt]');
+    if (!btn) return;
+    applyTheme(btn.dataset.themeOpt, { save: true });
+    syncPrefButtons();
+  });
+  els.fontSizeGroup?.addEventListener('click', (ev) => {
+    const btn = ev.target?.closest?.('[data-font-opt]');
+    if (!btn) return;
+    applyFontSize(btn.dataset.fontOpt, { save: true });
+    syncPrefButtons();
+  });
+
+  // Quick Add bar
+  els.quickAddImportant?.addEventListener('click', () => {
+    const active = els.quickAddImportant.getAttribute('aria-pressed') === 'true';
+    els.quickAddImportant.setAttribute('aria-pressed', String(!active));
+    els.quickAddImportant.classList.toggle('is-on', !active);
+  });
+  els.quickAddForm?.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    const val = els.quickAddInput?.value || '';
+    const imp = els.quickAddImportant?.getAttribute('aria-pressed') === 'true';
+    if (await quickAddTodo(val, { important: imp })) {
+      els.quickAddInput.value = '';
+      if (els.quickAddImportant) {
+        els.quickAddImportant.setAttribute('aria-pressed', 'false');
+        els.quickAddImportant.classList.remove('is-on');
+      }
+      showToast('할 일을 빠르게 추가했어요 ✨', { duration: 1800 });
+    }
+  });
+
+  // Live search
+  els.todoSearchInput?.addEventListener('input', () => {
+    searchQuery = els.todoSearchInput.value || '';
+    if (els.todoSearchClear) els.todoSearchClear.hidden = !searchQuery;
+    render();
+  });
+  els.todoSearchClear?.addEventListener('click', () => {
+    searchQuery = '';
+    if (els.todoSearchInput) els.todoSearchInput.value = '';
+    if (els.todoSearchClear) els.todoSearchClear.hidden = true;
+    render();
+    els.todoSearchInput?.focus();
+  });
+
+  // Clear done button
+  els.clearDoneBtn?.addEventListener('click', () => clearDoneTodos());
+
+  // Cross-window Chat -> Todo sync
+  window.addEventListener('storage', (ev) => {
+    if (ev.key === 'usagi_todo_sync_ping_v1') {
+      loadTodos();
+    }
+  });
 }
 
 init();

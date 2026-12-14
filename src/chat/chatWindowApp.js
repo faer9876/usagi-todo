@@ -1,5 +1,6 @@
 import { initChatUi, requireAppLogin } from './chatUi.js';
 import { bindAppViewport } from '../viewport.js';
+import { initAppearancePrefs } from '../theme.js';
 import { registerNotifyServiceWorker, setupWebPush, showWebNotification } from '../webNotify.js';
 
 const api = window.usagiTodo;
@@ -17,6 +18,7 @@ function applyStandaloneClass() {
 }
 
 async function boot() {
+  initAppearancePrefs();
   applyStandaloneClass();
   bindAppViewport();
   if (!api) {

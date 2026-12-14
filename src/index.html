@@ -6,7 +6,7 @@
       name="viewport"
       content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#f0c94a" />
+    <meta name="theme-color" content="#f5cf5b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="UsagiTodo" />
@@ -25,6 +25,9 @@
   <body class="app-body">
     <div id="appLoginGate" class="app-login-gate">
       <form id="appLoginForm" class="app-login-card">
+        <div class="login-mascot" aria-hidden="true">
+          <img src="./assets/usagi-avatar.png" alt="Usagi" />
+        </div>
         <h1>Usagi Todo</h1>
         <p class="hint">아이디와 비밀번호를 입력하세요</p>
         <p class="hint app-login-server" id="appLoginServerHint" hidden></p>
@@ -47,7 +50,7 @@
 
     <div class="app-shell" id="appShell" hidden>
       <div class="bg-layer" id="bgLayer" aria-hidden="true">
-        <img id="bgImage" class="bg-image" src="./assets/usagi-bg.svg" alt="" />
+        <img id="bgImage" class="bg-image" src="./assets/usagi-bg.png" alt="" />
       </div>
 
       <div class="pwa-install-banner" id="pwaInstallBanner" hidden>
@@ -62,7 +65,7 @@
         <div class="brand">
           <span class="brand-mark" id="brandMark" aria-hidden="true">
             <img id="brandLogo" class="brand-logo" alt="" hidden />
-            <span id="brandFallback" class="brand-fallback">★</span>
+            <span id="brandFallback" class="brand-fallback"><img src="./assets/usagi-avatar.png" alt="" class="brand-fallback-img" /></span>
           </span>
           <div>
             <h1>Usagi Todo</h1>
@@ -91,8 +94,47 @@
       </div>
 
       <main class="list-panel">
+        <div class="todo-toolbar">
+          <div class="todo-progress-row">
+            <div class="todo-progress-track" aria-hidden="true">
+              <div class="todo-progress-fill" id="todoProgressFill"></div>
+            </div>
+            <span class="todo-progress-text" id="todoProgressText">0/0 완료</span>
+            <button type="button" class="clear-done-btn" id="clearDoneBtn" hidden>완료 비우기</button>
+          </div>
+          <div class="todo-search-row">
+            <input
+              type="search"
+              id="todoSearchInput"
+              class="todo-search-input"
+              placeholder="일정 검색…"
+              autocomplete="off"
+            />
+            <button type="button" class="todo-search-clear" id="todoSearchClear" aria-label="검색 지우기" hidden>×</button>
+          </div>
+        </div>
+        <form id="quickAddForm" class="quick-add-form" autocomplete="off">
+          <input
+            type="text"
+            id="quickAddInput"
+            class="quick-add-input"
+            placeholder="빠르게 할 일 추가 후 Enter…"
+            maxlength="120"
+          />
+          <button
+            type="button"
+            id="quickAddImportant"
+            class="quick-add-star"
+            aria-pressed="false"
+            title="중요 표시"
+          >★</button>
+          <button type="submit" class="quick-add-submit" title="바로 추가">+</button>
+        </form>
         <ul id="todoList" class="todo-list"></ul>
-        <p id="emptyState" class="empty-state">아직 일정이 없어요. 추가로 만들어 보세요!</p>
+        <div id="emptyState" class="empty-state">
+          <img src="./assets/usagi-avatar.png" alt="" class="empty-usagi-img" aria-hidden="true" />
+          <p class="empty-state-text" id="emptyStateText">아직 일정이 없어요. 위에서 빠르게 추가해 보세요!</p>
+        </div>
       </main>
 
       <footer class="footer marquee" id="appFooter" aria-hidden="true">
@@ -280,6 +322,24 @@
       <div class="dialog-body">
         <h2>설정</h2>
         <p class="hint" id="versionLabel">버전 확인 중…</p>
+
+        <div class="settings-pref-group">
+          <span class="field-label">테마</span>
+          <div class="pref-segment" id="themePresetGroup" role="radiogroup" aria-label="테마 선택">
+            <button type="button" class="pref-seg-btn" data-theme-opt="cream">크림 우사기</button>
+            <button type="button" class="pref-seg-btn" data-theme-opt="peach">벚꽃 피치</button>
+            <button type="button" class="pref-seg-btn" data-theme-opt="dark">미드나잇 다크</button>
+          </div>
+        </div>
+
+        <div class="settings-pref-group">
+          <span class="field-label">글자 크기</span>
+          <div class="pref-segment" id="fontSizeGroup" role="radiogroup" aria-label="글자 크기">
+            <button type="button" class="pref-seg-btn" data-font-opt="sm">작게</button>
+            <button type="button" class="pref-seg-btn" data-font-opt="md">보통</button>
+            <button type="button" class="pref-seg-btn" data-font-opt="lg">크게</button>
+          </div>
+        </div>
 
         <label class="chip settings-chip" title="PC 시작 시 자동 실행">
           <input type="checkbox" id="autoLaunchToggle" checked />

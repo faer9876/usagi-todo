@@ -1,5 +1,5 @@
 /* Usagi Todo service worker — always show a notification on push (iOS silent-push safe) */
-const SW_VERSION = 'usagi-sw-v8-always-show';
+const SW_VERSION = 'usagi-sw-v10-full-ux';
 
 function assetUrl(rel) {
   try {

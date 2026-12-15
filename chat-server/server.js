@@ -566,8 +566,14 @@ function canAccessMessage(row, userId) {
   return row.sender_id === userId || row.recipient_id === userId;
 }
 
-function publicUser(row) {
+function publicUser(row, req = null) {
   const presence = presencePayload(row.id);
+  const appearance = getAppearanceRow(row.id);
+  const avatarUrl = appearance?.logo_path
+    ? req
+      ? `${publicBase(req)}/appearance/${appearance.logo_path}`
+      : `/appearance/${appearance.logo_path}`
+    : null;
   return {
     id: row.id,
     login_id: row.login_id,
@@ -575,6 +581,7 @@ function publicUser(row) {
     is_admin: Boolean(row.is_admin) || row.login_id === ADMIN_LOGIN_ID,
     online: presence.online,
     last_seen_at: presence.last_seen_at,
+    avatar_url: avatarUrl,
   };
 }
 
@@ -641,13 +648,13 @@ function listUsersExcept(userId) {
     .map(publicUser);
 }
 
-function listFriendsFor(userId) {
+function listFriendsFor(userId, req = null) {
   const ids = listFriendIds(userId);
   if (!ids.length) return [];
   const out = [];
   for (const id of ids) {
     const row = getProfileById(id);
-    if (row) out.push(publicUser(row));
+    if (row) out.push(publicUser(row, req));
   }
   out.sort((a, b) => String(a.login_id).localeCompare(String(b.login_id)));
   return out;
@@ -738,18 +745,18 @@ app.post('/auth/password', requireAuth, (req, res) => {
 
 app.get('/me', requireAuth, (req, res) => {
   res.json({
-    user: req.user,
-    users: listFriendsFor(req.user.id),
+    user: publicUser(req.user, req),
+    users: listFriendsFor(req.user.id, req),
   });
 });
 
 app.get('/users', requireAuth, (req, res) => {
   // Chat roster is friends-only.
-  res.json({ users: listFriendsFor(req.user.id) });
+  res.json({ users: listFriendsFor(req.user.id, req) });
 });
 
 app.get('/friends', requireAuth, (req, res) => {
-  res.json({ users: listFriendsFor(req.user.id) });
+  res.json({ users: listFriendsFor(req.user.id, req) });
 });
 
 app.get('/friends/requests', requireAuth, (req, res) => {
@@ -1407,7 +1414,12 @@ app.post('/appearance/logo', requireAuth, (req, res) => {
     db.prepare(
       `update user_appearance set logo_path = ?, updated_at = ? where user_id = ?`
     ).run(req.file.filename, at, req.user.id);
-    res.json(publicAppearance(getAppearanceRow(req.user.id), req));
+    const payload = publicAppearance(getAppearanceRow(req.user.id), req);
+    broadcast('users.updated', { user_id: req.user.id, avatar_url: payload.logo_url }, [
+      req.user.id,
+      ...listFriendIds(req.user.id),
+    ]);
+    res.json(payload);
   });
 });
 
@@ -1418,7 +1430,12 @@ app.delete('/appearance/logo', requireAuth, (req, res) => {
   db.prepare(
     `update user_appearance set logo_path = null, updated_at = ? where user_id = ?`
   ).run(at, req.user.id);
-  res.json(publicAppearance(getAppearanceRow(req.user.id), req));
+  const payload = publicAppearance(getAppearanceRow(req.user.id), req);
+  broadcast('users.updated', { user_id: req.user.id, avatar_url: null }, [
+    req.user.id,
+    ...listFriendIds(req.user.id),
+  ]);
+  res.json(payload);
 });
 
 app.get('/stickers', requireAuth, (req, res) => {

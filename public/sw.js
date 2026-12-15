@@ -1,5 +1,5 @@
 /* Usagi Todo service worker — always show a notification on push (iOS silent-push safe) */
-const SW_VERSION = 'usagi-sw-v13-profile-chat';
+const SW_VERSION = 'usagi-sw-v14-chat-avatars';
 
 function assetUrl(rel) {
   try {

@@ -111,7 +111,7 @@ function resolveMediaUrl(url) {
   try {
     const base = getChatBaseUrl();
     const u = new URL(url, `${base}/`);
-    const m = u.pathname.match(/\/(stickers|files)\/([^/]+)$/);
+    const m = u.pathname.match(/\/(stickers|files|appearance)\/([^/]+)$/);
     if (m) return `${base}/${m[1]}/${m[2]}`;
     return u.href;
   } catch {
@@ -410,6 +410,30 @@ export function initChatUi({
     return h % 5;
   }
 
+  function renderUserAvatar(el, user) {
+    if (!el) return;
+    el.dataset.tone = String(avatarToneIndex(user));
+    el.classList.remove('has-avatar-img');
+    el.textContent = '';
+    const avatarUrl = user?.avatar_url ? resolveMediaUrl(user.avatar_url) : '';
+    if (avatarUrl) {
+      const img = document.createElement('img');
+      img.className = 'chat-avatar-img';
+      img.alt = '';
+      img.decoding = 'async';
+      img.onerror = () => {
+        img.remove();
+        el.classList.remove('has-avatar-img');
+        el.insertBefore(document.createTextNode(userInitial(user)), el.firstChild);
+      };
+      img.src = avatarUrl;
+      el.classList.add('has-avatar-img');
+      el.appendChild(img);
+    } else {
+      el.textContent = userInitial(user);
+    }
+  }
+
   function showRoom() {
     if (els.usersView) {
       els.usersView.classList.add('hidden');
@@ -421,11 +445,7 @@ export function initChatUi({
     }
     if (els.panelTitle) els.panelTitle.textContent = '1:1 채팅';
     if (els.peerName) els.peerName.textContent = peer?.display_name || peer?.login_id || '상대';
-    const peerAvatar = document.getElementById('chatPeerAvatar');
-    if (peerAvatar) {
-      peerAvatar.textContent = userInitial(peer);
-      peerAvatar.dataset.tone = String(avatarToneIndex(peer));
-    }
+    renderUserAvatar(document.getElementById('chatPeerAvatar'), peer);
     setPeerOnline(Boolean(peer?.online));
   }
 
@@ -1423,8 +1443,7 @@ export function initChatUi({
 
       const avatar = document.createElement('div');
       avatar.className = 'chat-user-avatar';
-      avatar.dataset.tone = String(avatarToneIndex(user));
-      avatar.textContent = userInitial(user);
+      renderUserAvatar(avatar, user);
       const statusDot = document.createElement('span');
       statusDot.className = `chat-avatar-dot${user.online ? ' on' : ''}`;
       avatar.appendChild(statusDot);
@@ -1715,6 +1734,7 @@ export function initChatUi({
     if (peer) {
       const fresh = users.find((u) => u.id === peer.id);
       if (fresh) peer = fresh;
+      renderUserAvatar(document.getElementById('chatPeerAvatar'), peer);
       setPeerOnline(Boolean(peer.online));
     }
     renderUsers();

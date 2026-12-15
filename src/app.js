@@ -63,7 +63,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.68';
+const APP_VERSION = '1.6.69';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -1013,6 +1013,56 @@ async function saveEdit(event) {
   render();
 }
 
+const AVATAR_SIZE = 320;
+
+function loadImageForCanvas(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (/^https?:/i.test(String(src))) img.crossOrigin = 'anonymous';
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('image load failed'));
+    img.src = src;
+  });
+}
+
+/** Center-crop to a square and downscale in halving steps for sharp small avatars. */
+async function buildSharpAvatar(src, size = AVATAR_SIZE) {
+  const img = await loadImageForCanvas(src);
+  const sw = img.naturalWidth || img.width;
+  const sh = img.naturalHeight || img.height;
+  if (!sw || !sh) throw new Error('empty image');
+  const side = Math.min(sw, sh);
+  const sx = (sw - side) / 2;
+  const sy = (sh - side) / 2;
+  const target = Math.min(size, side);
+  let cur = document.createElement('canvas');
+  cur.width = side;
+  cur.height = side;
+  let ctx = cur.getContext('2d');
+  ctx.drawImage(img, sx, sy, side, side, 0, 0, side, side);
+  while (cur.width / 2 >= target) {
+    const next = document.createElement('canvas');
+    next.width = Math.round(cur.width / 2);
+    next.height = next.width;
+    ctx = next.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(cur, 0, 0, next.width, next.height);
+    cur = next;
+  }
+  if (cur.width !== target) {
+    const fin = document.createElement('canvas');
+    fin.width = target;
+    fin.height = target;
+    ctx = fin.getContext('2d');
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(cur, 0, 0, target, target);
+    cur = fin;
+  }
+  return { dataUrl: cur.toDataURL('image/png'), srcSide: side };
+}
+
 function dataUrlToFile(dataUrl, filename = 'image.png') {
   const parts = String(dataUrl || '').split(',');
   if (parts.length < 2) return null;
@@ -1057,7 +1107,13 @@ async function syncLogoToRemote(dataUrl) {
   if (!getToken() || !dataUrl) return;
   if (String(dataUrl).startsWith('http')) return;
   try {
-    const file = dataUrlToFile(dataUrl, 'logo.png');
+    let uploadUrl = dataUrl;
+    try {
+      uploadUrl = (await buildSharpAvatar(dataUrl)).dataUrl;
+    } catch {
+      /* upload original */
+    }
+    const file = dataUrlToFile(uploadUrl, 'logo.png');
     if (!file) return;
     const data = await uploadAppearanceLogoRemote(file);
     if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
@@ -1139,6 +1195,15 @@ function applyLogoDataUrl(dataUrl, { syncRemote = false, cache = true } = {}) {
       writeScoped(LOGO_CACHE_KEY, dataUrl);
     }
     if (syncRemote) syncLogoToRemote(dataUrl);
+    // Swap in a sharp, pre-downscaled version for the small header/preview slots.
+    buildSharpAvatar(dataUrl)
+      .then(({ dataUrl: sharp, srcSide }) => {
+        if (srcSide <= AVATAR_SIZE) return;
+        if (els.brandLogo) els.brandLogo.src = sharp;
+        if (els.profilePreviewImg) els.profilePreviewImg.src = sharp;
+        if (cache && String(dataUrl).startsWith('data:')) writeScoped(LOGO_CACHE_KEY, sharp);
+      })
+      .catch(() => {});
     return;
   }
   if (els.brandLogo) els.brandLogo.hidden = true;
@@ -1225,7 +1290,14 @@ async function uploadLogo() {
       const dataUrl = await readFileAsDataUrl(file);
       applyLogoDataUrl(dataUrl, { syncRemote: false });
       if (getToken()) {
-        const data = await uploadAppearanceLogoRemote(file);
+        let upFile = file;
+        try {
+          const sharp = await buildSharpAvatar(dataUrl);
+          upFile = dataUrlToFile(sharp.dataUrl, 'logo.png') || file;
+        } catch {
+          /* upload original */
+        }
+        const data = await uploadAppearanceLogoRemote(upFile);
         if (data?.updated_at) writeScoped(APPEARANCE_UPDATED_KEY, data.updated_at);
       }
     } catch (err) {
@@ -1308,6 +1380,13 @@ async function syncAppearanceFromRemote() {
 
     if (remote?.logo_url) {
       applyLogoDataUrl(remote.logo_url, { syncRemote: false, cache: true });
+      // One-time migration: replace an oversized stored avatar with a sharp downscaled one.
+      buildSharpAvatar(remote.logo_url)
+        .then(async ({ dataUrl: sharp, srcSide }) => {
+          if (srcSide <= AVATAR_SIZE * 1.5) return;
+          await syncLogoToRemote(sharp);
+        })
+        .catch(() => {});
     } else if (api?.getLogo) {
       const localLogo = await api.getLogo();
       if (localLogo && (!remoteUpdated || localUpdated >= remoteUpdated)) {

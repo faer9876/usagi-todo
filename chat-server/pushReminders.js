@@ -7,6 +7,7 @@ const {
   normalizeRepeat,
   nextRemindAt,
   isRepeatEnabled,
+  reactivateCompletedRepeating,
 } = require('../electron/recurrence.js');
 
 const REMIND_PUSH_CATCHUP_MS = 7 * 24 * 60 * 60 * 1000;
@@ -287,6 +288,11 @@ function initPushReminders({ db, dataDir, nowIso }) {
 
   async function processUserTodos(userId, todos, now) {
     let changed = false;
+    const reactivated = reactivateCompletedRepeating(todos, new Date(now));
+    if (reactivated.changed) {
+      todos.splice(0, todos.length, ...reactivated.list);
+      changed = true;
+    }
     for (const todo of todos) {
       if (!todo?.id || !todo.remindAt || todo.done) continue;
       todo.repeat = normalizeRepeat(todo.repeat);
@@ -327,12 +333,10 @@ function initPushReminders({ db, dataDir, nowIso }) {
   async function tickReminders() {
     const now = Date.now();
     const nowIsoStr = new Date(now).toISOString();
-    // Prefer schedule index, then fall back to full todo scan
+    // Always include all users with todos so completed repeating todos reactivate on day rollover
     const due = dueSchedules.all(nowIsoStr);
     const touchedUsers = new Set(due.map((d) => d.user_id));
-    if (!touchedUsers.size) {
-      for (const row of listTodoRows.all()) touchedUsers.add(row.user_id);
-    }
+    for (const row of listTodoRows.all()) touchedUsers.add(row.user_id);
 
     for (const userId of touchedUsers) {
       const row = db.prepare('select payload from user_todos where user_id = ?').get(userId);

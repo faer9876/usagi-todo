@@ -1,9 +1,88 @@
 import { initChatUi, requireAppLogin } from './chatUi.js';
+import { fetchAppearanceRemote, getToken } from './api.js';
 import { bindAppViewport } from '../viewport.js';
 import { initAppearancePrefs } from '../theme.js';
 import { registerNotifyServiceWorker, setupWebPush, showWebNotification } from '../webNotify.js';
 
 const api = window.usagiTodo;
+const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
+const chatHeaderAvatar = document.getElementById('chatHeaderAvatar');
+const defaultChatAvatarSrc = chatHeaderAvatar?.getAttribute('src') || '';
+let activeLoginId = '';
+
+function getScopedLogoKey(loginId) {
+  const scope = String(loginId || '').trim().toLowerCase();
+  return scope ? `${LOGO_CACHE_KEY}::${scope}` : LOGO_CACHE_KEY;
+}
+
+function readCachedLogo(loginId) {
+  try {
+    return (
+      localStorage.getItem(getScopedLogoKey(loginId)) ||
+      localStorage.getItem(LOGO_CACHE_KEY) ||
+      ''
+    );
+  } catch {
+    return '';
+  }
+}
+
+function writeCachedLogo(loginId, value) {
+  try {
+    localStorage.setItem(getScopedLogoKey(loginId), value || '');
+  } catch {
+    /* ignore */
+  }
+}
+
+function applyChatHeaderLogo(src) {
+  if (!chatHeaderAvatar) return;
+  if (src) {
+    chatHeaderAvatar.onerror = () => {
+      chatHeaderAvatar.onerror = null;
+      if (defaultChatAvatarSrc) chatHeaderAvatar.src = defaultChatAvatarSrc;
+      chatHeaderAvatar.classList.remove('is-custom-logo');
+    };
+    chatHeaderAvatar.src = src;
+    chatHeaderAvatar.classList.add('is-custom-logo');
+    return;
+  }
+  chatHeaderAvatar.onerror = null;
+  if (defaultChatAvatarSrc) chatHeaderAvatar.src = defaultChatAvatarSrc;
+  chatHeaderAvatar.classList.remove('is-custom-logo');
+}
+
+async function syncChatHeaderLogo(loginId) {
+  let localLogo = null;
+  if (api?.getLogo) {
+    try {
+      localLogo = await api.getLogo();
+    } catch {
+      localLogo = null;
+    }
+  }
+  if (!localLogo) {
+    localLogo = readCachedLogo(loginId) || null;
+  }
+  if (localLogo) {
+    applyChatHeaderLogo(localLogo);
+  }
+  if (!getToken()) {
+    if (!localLogo) applyChatHeaderLogo(null);
+    return;
+  }
+  try {
+    const remote = await fetchAppearanceRemote();
+    if (remote?.logo_url) {
+      applyChatHeaderLogo(remote.logo_url);
+      writeCachedLogo(loginId, remote.logo_url);
+    } else if (!localLogo) {
+      applyChatHeaderLogo(null);
+    }
+  } catch {
+    if (!localLogo) applyChatHeaderLogo(null);
+  }
+}
 
 function applyStandaloneClass() {
   const standalone =
@@ -62,6 +141,8 @@ async function boot() {
   session = await requireAppLogin({
     onLoggedIn: async (data) => {
       session = data;
+      activeLoginId = data?.user?.login_id || '';
+      syncChatHeaderLogo(activeLoginId).catch(() => {});
       try {
         await chat.bootstrapFromSession();
       } catch (err) {
@@ -73,6 +154,19 @@ async function boot() {
         chat.openPanel?.();
       }
     },
+  });
+
+  window.addEventListener('storage', (e) => {
+    if (!e.key) return;
+    if (e.key === getScopedLogoKey(activeLoginId) || e.key === LOGO_CACHE_KEY) {
+      applyChatHeaderLogo(e.newValue || null);
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    if (activeLoginId) {
+      syncChatHeaderLogo(activeLoginId).catch(() => {});
+    }
   });
 
   api?.onChatOpenPeer?.((payload) => {

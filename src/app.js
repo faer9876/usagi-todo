@@ -63,7 +63,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.63';
+const APP_VERSION = '1.6.67';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -574,7 +574,14 @@ async function loadTodos() {
   }
   if (!Array.isArray(todos)) todos = [];
 
-  if (!getToken()) return;
+  if (!getToken()) {
+    const reactivated = reactivateCompletedRepeating(todos, new Date());
+    if (reactivated.changed) {
+      todos = reactivated.list;
+      await persistLocal();
+    }
+    return;
+  }
 
   try {
     const remote = await fetchTodosRemote();
@@ -837,7 +844,7 @@ async function addTodo(event) {
 
 const USAGI_CHEERS = [
   '야하~ 하나 완료! 잘했어요 ✨',
-  '우사기가 박수쳐요! 멋져요 🐰',
+  '우사기가 박수쳐요! 멋져요 💛',
   '척척 해내는 중! 화이팅 💛',
   '완료 체크! 다음 일정도 가볍게 ✨',
 ];
@@ -887,7 +894,7 @@ async function quickAddTodo(title, { important = false } = {}) {
 
 window.__usagiAddTodoFromChat = async (title) => {
   const ok = await quickAddTodo(title);
-  if (ok) showToast('채팅 내용을 할 일에 추가했어요! 🐰');
+  if (ok) showToast('채팅 내용을 할 일에 추가했어요! ✨');
   return ok;
 };
 
@@ -926,7 +933,7 @@ async function removeTodo(id) {
       todos.splice(Math.min(idx, todos.length), 0, removed);
       await persist();
       render();
-      showToast('삭제를 되돌렸어요 🐰', { duration: 2000 });
+      showToast('삭제를 되돌렸어요 ✨', { duration: 2000 });
     },
   });
 }
@@ -945,7 +952,7 @@ async function clearDoneTodos() {
       todos = snapshot;
       await persist();
       render();
-      showToast('완료 일정을 복구했어요 🐰', { duration: 2000 });
+      showToast('완료 일정을 복구했어요 ✨', { duration: 2000 });
     },
   });
 }
@@ -1128,7 +1135,7 @@ function applyLogoDataUrl(dataUrl, { syncRemote = false, cache = true } = {}) {
       els.profilePreviewImg.hidden = false;
     }
     if (els.profilePreviewFallback) els.profilePreviewFallback.hidden = true;
-    if (cache && String(dataUrl).startsWith('data:')) {
+    if (cache && dataUrl) {
       writeScoped(LOGO_CACHE_KEY, dataUrl);
     }
     if (syncRemote) syncLogoToRemote(dataUrl);
@@ -1300,7 +1307,7 @@ async function syncAppearanceFromRemote() {
     const localUpdated = readScoped(APPEARANCE_UPDATED_KEY, '') || '';
 
     if (remote?.logo_url) {
-      applyLogoDataUrl(remote.logo_url, { syncRemote: false, cache: false });
+      applyLogoDataUrl(remote.logo_url, { syncRemote: false, cache: true });
     } else if (api?.getLogo) {
       const localLogo = await api.getLogo();
       if (localLogo && (!remoteUpdated || localUpdated >= remoteUpdated)) {
@@ -1308,7 +1315,7 @@ async function syncAppearanceFromRemote() {
       }
     } else {
       const cached = readScoped(LOGO_CACHE_KEY, '');
-      if (cached && (!remoteUpdated || localUpdated >= remoteUpdated)) {
+      if (cached && String(cached).startsWith('data:') && (!remoteUpdated || localUpdated >= remoteUpdated)) {
         await syncLogoToRemote(cached);
       }
     }

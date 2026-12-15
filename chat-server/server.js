@@ -11,6 +11,7 @@ const bcrypt = require('bcryptjs');
 const Database = require('better-sqlite3');
 const { WebSocketServer } = require('ws');
 const { initPushReminders } = require('./pushReminders');
+const { reactivateCompletedRepeating } = require('../electron/recurrence.js');
 
 function uuidv4() {
   return crypto.randomUUID();
@@ -1265,6 +1266,7 @@ app.post('/push/test', requireAuth, async (req, res) => {
 app.get('/todos', requireAuth, (req, res) => {
   const row = db.prepare('select payload, updated_at from user_todos where user_id = ?').get(req.user.id);
   let todos = [];
+  let updatedAt = row?.updated_at || null;
   if (row?.payload) {
     try {
       const parsed = JSON.parse(row.payload);
@@ -1273,7 +1275,21 @@ app.get('/todos', requireAuth, (req, res) => {
       todos = [];
     }
   }
-  res.json({ todos, updated_at: row?.updated_at || null });
+  const reactivated = reactivateCompletedRepeating(todos, new Date());
+  if (reactivated.changed) {
+    todos = reactivated.list;
+    updatedAt = nowIso();
+    try {
+      db.prepare(
+        `insert into user_todos (user_id, payload, updated_at) values (?, ?, ?)
+         on conflict(user_id) do update set payload = excluded.payload, updated_at = excluded.updated_at`
+      ).run(req.user.id, JSON.stringify(todos), updatedAt);
+      pushApi.syncSchedulesForUser?.(req.user.id, todos);
+    } catch {
+      /* ignore */
+    }
+  }
+  res.json({ todos, updated_at: updatedAt });
 });
 
 app.put('/todos', requireAuth, (req, res) => {

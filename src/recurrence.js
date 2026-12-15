@@ -175,21 +175,29 @@ function startOfLocalDay(input = new Date()) {
 }
 
 /** Whether the repeat rule falls on the given local calendar day. */
-export function occursOnLocalDay(repeat, day = new Date()) {
+export function occursOnLocalDay(repeat, day = new Date(), fallbackDate = null) {
   const rule = normalizeRepeat(repeat);
   const target = startOfLocalDay(day);
   if (!target || rule.type === 'none') return false;
 
   if (rule.type === 'daily') return true;
 
+  const fallback = fallbackDate ? startOfLocalDay(fallbackDate) : null;
+
   if (rule.type === 'weekly' || rule.type === 'weekday') {
     let weekdays = rule.weekdays && rule.weekdays.length ? rule.weekdays : [];
+    if (!weekdays.length && rule.type === 'weekly' && fallback) {
+      weekdays = [fallback.getDay()];
+    }
     if (!weekdays.length) return false;
     return weekdays.includes(target.getDay());
   }
 
   if (rule.type === 'monthly' || rule.type === 'monthday') {
     let monthDays = rule.monthDays && rule.monthDays.length ? rule.monthDays : [];
+    if (!monthDays.length && rule.type === 'monthly' && fallback) {
+      monthDays = [fallback.getDate()];
+    }
     if (!monthDays.length) return false;
     const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
     const dom = target.getDate();
@@ -213,7 +221,7 @@ function parseLocalDateKey(value) {
 }
 
 /** Latest occurrence date strictly after `afterDay` and on/before `upToDay`. */
-function latestOccurrenceBetween(repeat, afterDay, upToDay) {
+function latestOccurrenceBetween(repeat, afterDay, upToDay, fallbackDate = null) {
   const start = startOfLocalDay(afterDay);
   const end = startOfLocalDay(upToDay);
   if (!start || !end || end.getTime() <= start.getTime()) return null;
@@ -225,7 +233,7 @@ function latestOccurrenceBetween(repeat, afterDay, upToDay) {
     cursor.getTime() > start.getTime() && steps < maxLookback;
     cursor.setDate(cursor.getDate() - 1), steps += 1
   ) {
-    if (occursOnLocalDay(repeat, cursor)) {
+    if (occursOnLocalDay(repeat, cursor, fallbackDate)) {
       return new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate());
     }
   }
@@ -246,6 +254,11 @@ export function reactivateCompletedRepeating(list, day = new Date()) {
   const next = list.map((todo) => {
     if (!todo?.done || !isRepeatEnabled(todo.repeat)) return todo;
 
+    const fallbackDate =
+      (todo.remindAt ? new Date(todo.remindAt) : null) ||
+      parseLocalDateKey(todo.startDate) ||
+      parseLocalDateKey(todo.endDate);
+
     const completedAt = todo.completedAt ? new Date(todo.completedAt) : null;
     const completedDay =
       completedAt && !Number.isNaN(completedAt.getTime()) ? startOfLocalDay(completedAt) : null;
@@ -256,9 +269,14 @@ export function reactivateCompletedRepeating(list, day = new Date()) {
 
     let occurrenceDay = null;
     if (completedDay) {
-      occurrenceDay = latestOccurrenceBetween(todo.repeat, completedDay, today);
-    } else if (occursOnLocalDay(todo.repeat, today)) {
+      occurrenceDay = latestOccurrenceBetween(todo.repeat, completedDay, today, fallbackDate);
+    } else if (occursOnLocalDay(todo.repeat, today, fallbackDate)) {
       occurrenceDay = today;
+    } else if (fallbackDate) {
+      const refDay = startOfLocalDay(fallbackDate);
+      if (refDay && refDay.getTime() < today.getTime()) {
+        occurrenceDay = latestOccurrenceBetween(todo.repeat, refDay, today, fallbackDate);
+      }
     }
     if (!occurrenceDay) return todo;
 

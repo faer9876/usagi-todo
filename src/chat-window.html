@@ -48,7 +48,7 @@
       <aside class="chat-panel chat-panel-window open" id="chatPanel" aria-label="채팅">
         <div class="chat-panel-header">
           <div class="chat-header-brand">
-            <img src="./assets/usagi-avatar.png" alt="" class="chat-header-avatar" aria-hidden="true" />
+            <img id="chatHeaderAvatar" src="./assets/usagi-avatar.png" alt="" class="chat-header-avatar" aria-hidden="true" />
             <strong id="chatPanelTitle">채팅</strong>
           </div>
           <button type="button" class="ghost-btn" id="chatCloseBtn">닫기</button>
@@ -69,7 +69,10 @@
           </div>
           <div id="chatFriendsPane" class="chat-users-pane">
             <ul id="chatUserList" class="chat-user-list"></ul>
-            <p class="hint chat-users-empty" id="chatUsersEmpty" hidden>아직 친구가 없어요. 친구 요청 탭에서 ID로 요청해 보세요.</p>
+            <div class="chat-users-empty-box" id="chatUsersEmpty" hidden>
+              <img src="./assets/usagi-droopy.png" alt="" class="empty-usagi-img" aria-hidden="true" />
+              <p class="hint chat-users-empty">아직 친구가 없어요. 친구 요청 탭에서 ID로 요청해 보세요.</p>
+            </div>
           </div>
           <div id="chatRequestsPane" class="chat-users-pane" hidden>
             <form id="chatFriendRequestForm" class="chat-friend-request-form">
@@ -101,9 +104,12 @@
 
         <div id="chatRoomView" class="chat-room-view hidden">
           <div class="chat-peer-bar">
-            <button type="button" class="ghost-btn" id="chatBackBtn">←</button>
-            <span id="chatPeerName">상대</span>
-            <span class="chat-peer-status" id="chatPeerStatus">오프라인</span>
+            <button type="button" class="ghost-btn chat-back-btn" id="chatBackBtn" aria-label="목록으로">←</button>
+            <span class="chat-peer-avatar" id="chatPeerAvatar" aria-hidden="true"></span>
+            <div class="chat-peer-info">
+              <span id="chatPeerName">상대</span>
+              <span class="chat-peer-status" id="chatPeerStatus">오프라인</span>
+            </div>
             <button type="button" class="chat-search-toggle" id="chatSearchToggle" title="대화 검색" aria-label="대화 검색">검색</button>
           </div>
           <div class="chat-search-bar" id="chatSearchBar" hidden>
@@ -136,6 +142,7 @@
                 class="input chat-input"
                 maxlength="2000"
                 rows="1"
+                placeholder="메시지를 입력하세요…"
                 autocomplete="off"
                 aria-label="메시지 입력"
               ></textarea>

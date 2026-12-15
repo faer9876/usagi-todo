@@ -26,17 +26,22 @@ import {
 } from './api.js';
 import { getChatBaseUrl } from './config.js';
 import { showToast } from '../theme.js';
-import usagiOkUrl from '../assets/stickers/usagi-ok.png';
-import usagiCheerUrl from '../assets/stickers/usagi-cheer.png';
-import usagiThanksUrl from '../assets/stickers/usagi-thanks.png';
-import usagiRestUrl from '../assets/stickers/usagi-rest.png';
+import usagiHappyUrl from '../assets/stickers/usagi-happy.png';
+import usagiDroopyUrl from '../assets/stickers/usagi-droopy.png';
+import usagiRunUrl from '../assets/stickers/usagi-run.png';
 
 const BUILTIN_USAGI_STICKERS = [
-  { key: 'ok', label: '[우사기] OK!', url: usagiOkUrl, filename: 'usagi-ok.png' },
-  { key: 'cheer', label: '[우사기] 화이팅!', url: usagiCheerUrl, filename: 'usagi-cheer.png' },
-  { key: 'thanks', label: '[우사기] 감사해요', url: usagiThanksUrl, filename: 'usagi-thanks.png' },
-  { key: 'rest', label: '[우사기] Zzz', url: usagiRestUrl, filename: 'usagi-rest.png' },
+  { key: 'happy', label: '[우사기] 야하!', url: usagiHappyUrl, filename: 'usagi-happy.png' },
+  { key: 'droopy', label: '[우사기] 우나~', url: usagiDroopyUrl, filename: 'usagi-droopy.png' },
+  { key: 'run', label: '[우사기] 호다닥', url: usagiRunUrl, filename: 'usagi-run.png' },
 ];
+
+const LEGACY_BUILTIN_STICKER_LABELS = new Set([
+  '[우사기] OK!',
+  '[우사기] 화이팅!',
+  '[우사기] 감사해요',
+  '[우사기] Zzz',
+]);
 
 function appendLinkifiedText(container, text) {
   const str = String(text || '');
@@ -393,6 +398,18 @@ export function initChatUi({
     renderUsers();
   }
 
+  function userInitial(user) {
+    const label = String(user?.display_name || user?.login_id || '?').trim();
+    return label ? Array.from(label)[0].toUpperCase() : '?';
+  }
+
+  function avatarToneIndex(user) {
+    const seed = String(user?.id || user?.login_id || 'u');
+    let h = 0;
+    for (let i = 0; i < seed.length; i += 1) h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+    return h % 5;
+  }
+
   function showRoom() {
     if (els.usersView) {
       els.usersView.classList.add('hidden');
@@ -404,6 +421,11 @@ export function initChatUi({
     }
     if (els.panelTitle) els.panelTitle.textContent = '1:1 채팅';
     if (els.peerName) els.peerName.textContent = peer?.display_name || peer?.login_id || '상대';
+    const peerAvatar = document.getElementById('chatPeerAvatar');
+    if (peerAvatar) {
+      peerAvatar.textContent = userInitial(peer);
+      peerAvatar.dataset.tone = String(avatarToneIndex(peer));
+    }
     setPeerOnline(Boolean(peer?.online));
   }
 
@@ -1013,7 +1035,7 @@ export function initChatUi({
       } catch {
         /* ignore */
       }
-      showToast('할 일에 추가했어요! 🐰', { duration: 2500 });
+      showToast('할 일에 추가했어요! ✨', { duration: 2500 });
     } catch (err) {
       showToast(err?.message || '할 일 추가에 실패했어요', { duration: 2500 });
     }
@@ -1398,6 +1420,15 @@ export function initChatUi({
     for (const user of sorted) {
       const li = document.createElement('li');
       li.className = 'chat-user-item';
+
+      const avatar = document.createElement('div');
+      avatar.className = 'chat-user-avatar';
+      avatar.dataset.tone = String(avatarToneIndex(user));
+      avatar.textContent = userInitial(user);
+      const statusDot = document.createElement('span');
+      statusDot.className = `chat-avatar-dot${user.online ? ' on' : ''}`;
+      avatar.appendChild(statusDot);
+
       const main = document.createElement('div');
       main.className = 'chat-user-main';
       const name = document.createElement('div');
@@ -1405,11 +1436,11 @@ export function initChatUi({
       name.textContent = user.display_name || user.login_id;
       const meta = document.createElement('div');
       meta.className = 'chat-user-meta';
-      meta.innerHTML = `<span class="chat-dot${user.online ? ' on' : ''}"></span>${
-        user.online ? '로그인 중' : '오프라인'
-      } · ${user.login_id}`;
+      meta.innerHTML = `<span class="chat-user-status-label${user.online ? ' on' : ''}">${
+        user.online ? '온라인' : '오프라인'
+      }</span><span class="chat-user-id">@${escapeHtml(user.login_id)}</span>`;
       main.append(name, meta);
-      li.appendChild(main);
+      li.append(avatar, main);
       const unread = unreadByPeer.get(user.id) || 0;
       if (unread > 0) {
         const badge = document.createElement('span');
@@ -1609,7 +1640,9 @@ export function initChatUi({
     }
 
     for (const sticker of stickers) {
-      if (builtinLabels.has(sticker.label)) continue;
+      if (builtinLabels.has(sticker.label) || LEGACY_BUILTIN_STICKER_LABELS.has(sticker.label)) {
+        continue;
+      }
       const wrap = document.createElement('div');
       wrap.className = 'chat-sticker-item';
       const btn = document.createElement('button');
@@ -2008,8 +2041,8 @@ export function initChatUi({
   function resizeChatInput() {
     if (!els.input) return;
     els.input.style.height = 'auto';
-    const measured = els.input.scrollHeight || 72;
-    const next = Math.min(160, Math.max(72, measured));
+    const measured = els.input.scrollHeight || 44;
+    const next = Math.min(140, Math.max(44, measured));
     els.input.style.height = `${next}px`;
   }
 

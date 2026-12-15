@@ -1928,23 +1928,13 @@ export function initChatUi({
           handleIncomingMessage(msg);
         }
 
-        if (peer) {
-          const snapshot = await listMessages(peer.id);
-          const alive = new Set(
-            (snapshot.messages || []).map((m) => m?.id).filter(Boolean)
-          );
-          if (els.messages) {
-            els.messages.querySelectorAll('.chat-bubble[data-id]').forEach((li) => {
-              const id = li.dataset.id;
-              if (id && !alive.has(id)) removeMessageById(id);
-            });
-          }
-          if (lastCreated) {
-            for (const msg of snapshot.messages || []) {
-              if (msg?.created_at && msg.created_at > lastCreated) {
-                handleIncomingMessage(msg);
-              }
-            }
+        // Sync only messages newer than the last rendered cursor.
+        // Do not treat a history window as a full id set — that deleted live
+        // bubbles once the peer thread grew past the server limit.
+        if (peer && lastCreated) {
+          const synced = await listMessages(peer.id, lastCreated);
+          for (const msg of synced.messages || []) {
+            handleIncomingMessage(msg);
           }
         }
 

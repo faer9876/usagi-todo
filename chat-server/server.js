@@ -961,19 +961,31 @@ app.get('/messages', requireAuth, (req, res) => {
     return;
   }
   const after = req.query.after || '';
-  const sql = after
-    ? `select * from messages
-       where recipient_id is not null
-         and ((sender_id = ? and recipient_id = ?) or (sender_id = ? and recipient_id = ?))
-         and created_at > ?
-       order by created_at asc, id asc limit 300`
-    : `select * from messages
-       where recipient_id is not null
-         and ((sender_id = ? and recipient_id = ?) or (sender_id = ? and recipient_id = ?))
-       order by created_at asc, id asc limit 500`;
-  const rows = after
-    ? db.prepare(sql).all(req.user.id, peerId, peerId, req.user.id, String(after))
-    : db.prepare(sql).all(req.user.id, peerId, peerId, req.user.id);
+  let rows;
+  if (after) {
+    rows = db
+      .prepare(
+        `select * from messages
+         where recipient_id is not null
+           and ((sender_id = ? and recipient_id = ?) or (sender_id = ? and recipient_id = ?))
+           and created_at > ?
+         order by created_at asc, id asc limit 300`
+      )
+      .all(req.user.id, peerId, peerId, req.user.id, String(after));
+  } else {
+    // Newest window first — ASC LIMIT dropped recent messages once history > 500.
+    rows = db
+      .prepare(
+        `select * from (
+           select * from messages
+           where recipient_id is not null
+             and ((sender_id = ? and recipient_id = ?) or (sender_id = ? and recipient_id = ?))
+           order by created_at desc, id desc limit 500
+         ) recent
+         order by created_at asc, id asc`
+      )
+      .all(req.user.id, peerId, peerId, req.user.id);
+  }
   res.json({ messages: rows.map((row) => publicMessage(row, req)) });
 });
 

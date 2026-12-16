@@ -63,7 +63,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.72';
+const APP_VERSION = '1.6.73';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -447,16 +447,25 @@ function clearDropMarkers() {
   });
 }
 
-/** Pointer-based drag: Electron's HTML5 DnD is unreliable with buttons inside rows. */
+/** Pointer-based drag: Electron's HTML5 DnD is unreliable with buttons inside rows.
+ *  Touch/mobile only starts a reorder after a long press so scrolling stays free. */
 function startPointerDrag(event, li, todoId) {
-  if (event.button !== 0) return;
+  if (event.button != null && event.button !== 0) return;
   if (event.target.closest('button, a, input, select, textarea')) return;
 
-  event.preventDefault();
+  const touch = event.pointerType === 'touch';
+  if (!touch) event.preventDefault();
+
+  const startX = event.clientX;
   const startY = event.clientY;
+  const pointerId = event.pointerId;
   const section = li.dataset.section;
+  const LONG_MS = 420;
+  let armed = !touch;
   let dragging = false;
+  let finished = false;
   let target = null;
+  let longTimer = 0;
 
   const resolveTarget = (x, y) => {
     clearDropMarkers();
@@ -474,7 +483,42 @@ function startPointerDrag(event, li, todoId) {
     target = { id: overLi.dataset.id, after };
   };
 
+  const detach = () => {
+    window.clearTimeout(longTimer);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+  };
+
+  const arm = () => {
+    if (finished || armed) return;
+    armed = true;
+    li.classList.add('drag-armed');
+    try {
+      li.setPointerCapture(pointerId);
+    } catch {
+      /* ignore */
+    }
+    try {
+      navigator.vibrate?.(12);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  if (touch) longTimer = window.setTimeout(arm, LONG_MS);
+
   const onMove = (moveEvent) => {
+    if (moveEvent.pointerId != null && moveEvent.pointerId !== pointerId) return;
+    if (!armed) {
+      const dx = Math.abs(moveEvent.clientX - startX);
+      const dy = Math.abs(moveEvent.clientY - startY);
+      if (dx > 8 || dy > 8) {
+        finished = true;
+        detach();
+      }
+      return;
+    }
     if (!dragging) {
       if (Math.abs(moveEvent.clientY - startY) < 5) return;
       dragging = true;
@@ -486,14 +530,20 @@ function startPointerDrag(event, li, todoId) {
   };
 
   const onUp = async (upEvent) => {
-    window.removeEventListener('pointermove', onMove);
-    window.removeEventListener('pointerup', onUp);
-    window.removeEventListener('pointercancel', onUp);
+    if (upEvent.pointerId != null && upEvent.pointerId !== pointerId) return;
+    finished = true;
+    detach();
+    if (!armed) {
+      li.classList.remove('drag-armed', 'dragging');
+      document.body.classList.remove('is-dragging');
+      clearDropMarkers();
+      return;
+    }
     if (upEvent.type === 'pointerup' && Math.abs(upEvent.clientY - startY) >= 5) {
       dragging = true;
       resolveTarget(upEvent.clientX, upEvent.clientY);
     }
-    li.classList.remove('dragging');
+    li.classList.remove('drag-armed', 'dragging');
     document.body.classList.remove('is-dragging');
     clearDropMarkers();
     if (dragging && target) {
@@ -501,7 +551,7 @@ function startPointerDrag(event, li, todoId) {
     }
   };
 
-  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointermove', onMove, { passive: false });
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', onUp);
 }

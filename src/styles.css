@@ -459,6 +459,24 @@ textarea {
   touch-action: none;
 }
 
+html.is-mobile-web .todo-item {
+  cursor: default;
+  touch-action: pan-y;
+}
+
+html.is-mobile-web .todo-item.drag-armed,
+html.is-mobile-web .todo-item.dragging,
+html.is-mobile-web body.is-dragging .todo-item {
+  touch-action: none;
+  cursor: grabbing;
+}
+
+.todo-item.drag-armed {
+  transform: scale(1.015);
+  box-shadow: 0 8px 18px rgba(44, 34, 28, 0.14);
+  z-index: 2;
+}
+
 .todo-item.dragging {
   opacity: 0.5;
   cursor: grabbing;

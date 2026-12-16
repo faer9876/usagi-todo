@@ -327,10 +327,13 @@ function classifyMedia(mime, forced) {
 
 /** @type {Map<string, Set<import('ws').WebSocket>>} */
 const socketsByUser = new Map();
+/** @type {Map<string, Set<import('http').ServerResponse>>} */
+const sseByUser = new Map();
 
 function authUser(req) {
   const header = req.headers.authorization || '';
-  const token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  let token = header.startsWith('Bearer ') ? header.slice(7) : '';
+  if (!token) token = String(req.query?.token || '');
   if (!token) return null;
   const row = db
     .prepare(
@@ -593,6 +596,7 @@ function getProfileById(id) {
 
 function broadcast(event, payload, onlyUserIds = null) {
   const data = JSON.stringify({ event, payload });
+  const sseChunk = `data: ${data}\n\n`;
   const allow =
     onlyUserIds == null
       ? null
@@ -601,6 +605,16 @@ function broadcast(event, payload, onlyUserIds = null) {
     if (allow && !allow.has(String(userId))) continue;
     for (const ws of set) {
       if (ws.readyState === 1) ws.send(data);
+    }
+  }
+  for (const [userId, set] of sseByUser.entries()) {
+    if (allow && !allow.has(String(userId))) continue;
+    for (const res of set) {
+      try {
+        res.write(sseChunk);
+      } catch {
+        /* drop broken stream */
+      }
     }
   }
 }
@@ -927,6 +941,90 @@ app.post('/presence/heartbeat', requireAuth, (req, res) => {
     ok: true,
     users: listFriendsFor(req.user.id),
   });
+});
+
+/** One round-trip poll: presence + inbox + optional peer deltas. */
+app.post('/sync', requireAuth, (req, res) => {
+  setPresence(req.user.id, true);
+  const inboxAfter = String(req.body?.inbox_after || '');
+  const peerId = String(req.body?.peer_id || '');
+  const messagesAfter = String(req.body?.messages_after || '');
+
+  let inboxRows;
+  if (inboxAfter) {
+    inboxRows = db
+      .prepare(
+        `select * from messages
+         where recipient_id = ? and created_at > ?
+         order by created_at asc
+         limit 100`
+      )
+      .all(req.user.id, inboxAfter);
+  } else {
+    inboxRows = db
+      .prepare(
+        `select * from messages
+         where recipient_id = ? and read_at is null
+         order by created_at asc
+         limit 50`
+      )
+      .all(req.user.id);
+  }
+
+  let peerMessages = [];
+  if (peerId && getProfileById(peerId) && messagesAfter) {
+    peerMessages = db
+      .prepare(
+        `select * from messages
+         where recipient_id is not null
+           and ((sender_id = ? and recipient_id = ?) or (sender_id = ? and recipient_id = ?))
+           and created_at > ?
+         order by created_at asc, id asc limit 300`
+      )
+      .all(req.user.id, peerId, peerId, req.user.id, messagesAfter);
+  }
+
+  res.json({
+    ok: true,
+    users: listFriendsFor(req.user.id, req),
+    inbox: inboxRows.map((row) => publicMessage(row, req)),
+    messages: peerMessages.map((row) => publicMessage(row, req)),
+  });
+});
+
+/** SSE realtime channel (works through PHP proxy; WS often cannot). */
+app.get('/events', requireAuth, (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  setPresence(req.user.id, true);
+  res.write(`data: ${JSON.stringify({ event: 'hello', payload: { ok: true } })}\n\n`);
+
+  if (!sseByUser.has(req.user.id)) sseByUser.set(req.user.id, new Set());
+  sseByUser.get(req.user.id).add(res);
+
+  const ping = setInterval(() => {
+    try {
+      res.write(`: ping\n\n`);
+      setPresence(req.user.id, true);
+    } catch {
+      clearInterval(ping);
+    }
+  }, 20000);
+
+  const cleanup = () => {
+    clearInterval(ping);
+    const set = sseByUser.get(req.user.id);
+    if (set) {
+      set.delete(res);
+      if (!set.size) sseByUser.delete(req.user.id);
+    }
+  };
+  req.on('close', cleanup);
+  res.on('close', cleanup);
 });
 
 app.get('/messages/inbox', requireAuth, (req, res) => {

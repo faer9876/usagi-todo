@@ -1435,6 +1435,10 @@ body.is-dragging * {
   margin-left: 3.75rem;
 }
 
+.chat-bubble.is-pending {
+  opacity: 0.72;
+}
+
 .chat-bubble.mine .chat-bubble-foot {
   position: absolute;
   right: calc(100% + 6px);

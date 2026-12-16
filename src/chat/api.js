@@ -192,6 +192,17 @@ export async function heartbeat() {
   return request('/presence/heartbeat', { method: 'POST', body: '{}' });
 }
 
+export async function syncChat({ inbox_after, peer_id, messages_after } = {}) {
+  return request('/sync', {
+    method: 'POST',
+    body: JSON.stringify({
+      inbox_after: inbox_after || '',
+      peer_id: peer_id || '',
+      messages_after: messages_after || '',
+    }),
+  });
+}
+
 export async function listMessages(peerId, after) {
   const params = new URLSearchParams({ peer_id: peerId });
   if (after) params.set('after', after);
@@ -378,29 +389,86 @@ export async function uploadMedia(file, { peer_id, media_kind, reply_to_id } = {
   return data;
 }
 
-export function connectSocket(onEvent) {
+export function connectSocket(onEvent, { onStatus } = {}) {
   const token = getToken();
   if (!token) return { close() {} };
 
-  // Always open a real WebSocket. Electron's chatSocketConnect stub does not
-  // forward events, so relying on it left peers missing message.deleted etc.
+  let closed = false;
+  let live = false;
+  let ws = null;
+  let es = null;
+  let ping = null;
+
+  const setLive = (next) => {
+    if (closed || live === next) return;
+    live = next;
+    onStatus?.(next ? 'open' : 'close');
+  };
+
+  const handlePayload = (raw) => {
+    try {
+      const msg = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      if (msg?.event) onEvent?.(msg.event, msg.payload);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // Prefer WS when the edge supports upgrades; keep SSE as the reliable path
+  // through the PHP reverse proxy (WS upgrade usually fails there).
   try {
     const url = wsUrlFromHttp(getChatBaseUrl(), token);
-    const ws = new WebSocket(url);
-    ws.addEventListener('message', (ev) => {
+    ws = new WebSocket(url);
+    ws.addEventListener('open', () => setLive(true));
+    ws.addEventListener('message', (ev) => handlePayload(ev.data));
+    ping = setInterval(() => {
+      if (ws?.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }));
+    }, 20000);
+    ws.addEventListener('close', () => {
+      if (ping) clearInterval(ping);
+      ping = null;
+      if (!es || es.readyState === 2) setLive(false);
+    });
+    ws.addEventListener('error', () => {
       try {
-        const msg = JSON.parse(ev.data);
-        onEvent?.(msg.event, msg.payload);
+        ws?.close();
       } catch {
         /* ignore */
       }
     });
-    const ping = setInterval(() => {
-      if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }));
-    }, 20000);
-    ws.addEventListener('close', () => clearInterval(ping));
-    return ws;
   } catch {
-    return { close() {} };
+    ws = null;
   }
+
+  try {
+    const base = getChatBaseUrl().replace(/\/$/, '');
+    const esUrl = `${base}/events?token=${encodeURIComponent(token)}`;
+    es = new EventSource(esUrl);
+    es.onopen = () => setLive(true);
+    es.onmessage = (ev) => handlePayload(ev.data);
+    es.onerror = () => {
+      if (!ws || ws.readyState !== 1) setLive(false);
+    };
+  } catch {
+    es = null;
+  }
+
+  return {
+    close() {
+      closed = true;
+      if (ping) clearInterval(ping);
+      ping = null;
+      try {
+        ws?.close();
+      } catch {
+        /* ignore */
+      }
+      try {
+        es?.close();
+      } catch {
+        /* ignore */
+      }
+      setLive(false);
+    },
+  };
 }

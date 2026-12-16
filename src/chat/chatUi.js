@@ -2,6 +2,7 @@ import {
   getMe,
   getToken,
   heartbeat,
+  syncChat,
   listMessages,
   listInbox,
   listUsers,
@@ -350,10 +351,27 @@ export function initChatUi({
     }
   }
 
+  function replaceOptimisticMessage(msg) {
+    if (!msg?.client_msg_id || !els.messages) return false;
+    const want = String(msg.client_msg_id);
+    const pending = Array.from(
+      els.messages.querySelectorAll('.chat-bubble[data-client-msg-id]')
+    ).find((el) => el.dataset.clientMsgId === want);
+    if (!pending) return false;
+    const oldId = pending.dataset.id;
+    if (oldId) seenMsgIds.delete(oldId);
+    pending.remove();
+    return true;
+  }
+
   function handleIncomingMessage(msg) {
     if (!msg?.id) return;
     bumpInboxCursor(msg.created_at);
-    if (seenMsgIds.has(msg.id)) return;
+    if (seenMsgIds.has(msg.id)) {
+      replaceOptimisticMessage(msg);
+      return;
+    }
+    replaceOptimisticMessage(msg);
     seenMsgIds.add(msg.id);
 
     const mine = msg.sender_id === sessionMe()?.id;
@@ -1338,6 +1356,8 @@ export function initChatUi({
     const li = document.createElement('li');
     li.className = `chat-bubble${mine ? ' mine' : ''}`;
     li.dataset.id = msg.id;
+    if (msg.client_msg_id) li.dataset.clientMsgId = msg.client_msg_id;
+    if (String(msg.id).startsWith('local-')) li.classList.add('is-pending');
 
     const quote = renderReplyQuote(msg);
     if (quote) li.appendChild(quote);
@@ -1884,7 +1904,12 @@ export function initChatUi({
   function startPolling() {
     stopPolling();
     if (!lastInboxAt) lastInboxAt = new Date().toISOString();
-    socket = connectSocket((event, payload) => {
+    let realtimeLive = false;
+    const POLL_FAST_MS = 2000;
+    const POLL_SLOW_MS = 45000;
+
+    const onRealtime = (event, payload) => {
+      if (event === 'hello') return;
       if (event === 'presence.updated' || event === 'users.updated') {
         refreshUsers().catch(() => {});
       }
@@ -1907,13 +1932,17 @@ export function initChatUi({
       if (event === 'read.updated' && payload?.reader_id) {
         clearOutgoingUnreadForReader(payload.reader_id);
       }
-    });
+    };
 
-    pollTimer = setInterval(async () => {
+    async function runPollTick() {
       try {
-        const hb = await heartbeat();
-        if (hb?.users) {
-          users = hb.users;
+        const data = await syncChat({
+          inbox_after: lastInboxAt || '',
+          peer_id: peer?.id || '',
+          messages_after: peer && lastCreated ? lastCreated : '',
+        });
+        if (data?.users) {
+          users = data.users;
           if (peer) {
             const fresh = users.find((u) => u.id === peer.id);
             if (fresh) {
@@ -1922,28 +1951,39 @@ export function initChatUi({
             }
           }
         }
-
-        const inbox = await listInbox(lastInboxAt || undefined);
-        for (const msg of inbox.messages || []) {
+        for (const msg of data?.inbox || []) {
           handleIncomingMessage(msg);
         }
-
-        // Sync only messages newer than the last rendered cursor.
-        // Do not treat a history window as a full id set — that deleted live
-        // bubbles once the peer thread grew past the server limit.
-        if (peer && lastCreated) {
-          const synced = await listMessages(peer.id, lastCreated);
-          for (const msg of synced.messages || []) {
-            handleIncomingMessage(msg);
-          }
+        for (const msg of data?.messages || []) {
+          handleIncomingMessage(msg);
         }
-
         await syncOutgoingReadState().catch(() => {});
         await syncUnreadFromInbox({ bumpCursor: false });
       } catch {
         /* ignore */
       }
-    }, 4000);
+    }
+
+    function schedulePoll(ms) {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+      pollTimer = setInterval(() => {
+        runPollTick();
+      }, ms);
+    }
+
+    socket = connectSocket(onRealtime, {
+      onStatus(status) {
+        realtimeLive = status === 'open';
+        schedulePoll(realtimeLive ? POLL_SLOW_MS : POLL_FAST_MS);
+      },
+    });
+
+    // Backup poll until realtime connects (or if it never does).
+    schedulePoll(POLL_FAST_MS);
+    runPollTick();
   }
 
   async function openPeer(user) {
@@ -2091,17 +2131,35 @@ export function initChatUi({
     els.input.value = '';
     resizeChatInput();
     const replyToId = takeReplyToId();
+    const clientMsgId = uid();
+    const me = sessionMe();
+    const optimistic = {
+      id: `local-${clientMsgId}`,
+      client_msg_id: clientMsgId,
+      sender_id: me?.id,
+      recipient_id: peer.id,
+      body: text,
+      kind: 'text',
+      created_at: new Date().toISOString(),
+      read_at: null,
+      reply_to_id: replyToId || null,
+    };
+    appendMessage(optimistic, true);
+    seenMsgIds.add(optimistic.id);
     try {
       const { message } = await sendMessage({
         peer_id: peer.id,
         kind: 'text',
         body: text,
-        client_msg_id: uid(),
+        client_msg_id: clientMsgId,
         reply_to_id: replyToId,
       });
+      replaceOptimisticMessage(message);
       appendMessage(message, true);
+      seenMsgIds.add(message.id);
       if (message.created_at) lastCreated = message.created_at;
     } catch (err) {
+      removeMessageById(optimistic.id);
       alert(err.message || '전송 실패');
     }
   }

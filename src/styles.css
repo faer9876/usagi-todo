@@ -462,11 +462,17 @@ textarea {
 html.is-mobile-web .todo-item {
   cursor: default;
   touch-action: pan-y;
+  -webkit-touch-callout: none;
+}
+
+html.is-reorder .list-panel {
+  overflow: hidden !important;
+  touch-action: none !important;
 }
 
 html.is-mobile-web .todo-item.drag-armed,
 html.is-mobile-web .todo-item.dragging,
-html.is-mobile-web body.is-dragging .todo-item {
+html.is-reorder .todo-item {
   touch-action: none;
   cursor: grabbing;
 }

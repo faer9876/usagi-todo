@@ -63,7 +63,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.73';
+const APP_VERSION = '1.6.74';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -448,7 +448,9 @@ function clearDropMarkers() {
 }
 
 /** Pointer-based drag: Electron's HTML5 DnD is unreliable with buttons inside rows.
- *  Touch/mobile only starts a reorder after a long press so scrolling stays free. */
+ *  Touch only reorders after a long press. Until then the list scrolls normally.
+ *  Once armed, lock the list scroller so a vertical move reorders immediately
+ *  (iOS otherwise keeps the pan-y scroll and only yields after a sideways move). */
 function startPointerDrag(event, li, todoId) {
   if (event.button != null && event.button !== 0) return;
   if (event.target.closest('button, a, input, select, textarea')) return;
@@ -460,12 +462,16 @@ function startPointerDrag(event, li, todoId) {
   const startY = event.clientY;
   const pointerId = event.pointerId;
   const section = li.dataset.section;
+  const scroller = li.closest('.list-panel');
   const LONG_MS = 420;
   let armed = !touch;
   let dragging = false;
   let finished = false;
   let target = null;
   let longTimer = 0;
+  let lastX = startX;
+  let lastY = startY;
+  let autoScrollTimer = 0;
 
   const resolveTarget = (x, y) => {
     clearDropMarkers();
@@ -483,17 +489,52 @@ function startPointerDrag(event, li, todoId) {
     target = { id: overLi.dataset.id, after };
   };
 
+  const stopAutoScroll = () => {
+    if (autoScrollTimer) {
+      window.cancelAnimationFrame(autoScrollTimer);
+      autoScrollTimer = 0;
+    }
+  };
+
+  const tickAutoScroll = () => {
+    autoScrollTimer = 0;
+    if (!dragging || !scroller) return;
+    const box = scroller.getBoundingClientRect();
+    const edge = 48;
+    let delta = 0;
+    if (lastY < box.top + edge) delta = -10;
+    else if (lastY > box.bottom - edge) delta = 10;
+    if (delta) {
+      scroller.scrollTop += delta;
+      resolveTarget(lastX, lastY);
+      autoScrollTimer = window.requestAnimationFrame(tickAutoScroll);
+    }
+  };
+
+  const releaseScrollLock = () => {
+    document.documentElement.classList.remove('is-reorder');
+    stopAutoScroll();
+  };
+
   const detach = () => {
     window.clearTimeout(longTimer);
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onUp);
-    window.removeEventListener('pointercancel', onUp);
+    window.removeEventListener('pointercancel', onPointerCancel);
+    document.removeEventListener('touchmove', onTouchMove, true);
+    document.removeEventListener('touchend', onUp, true);
+    document.removeEventListener('touchcancel', onUp, true);
+    releaseScrollLock();
   };
 
   const arm = () => {
     if (finished || armed) return;
     armed = true;
     li.classList.add('drag-armed');
+    document.documentElement.classList.add('is-reorder');
+    if (scroller) {
+      scroller.style.touchAction = 'none';
+    }
     try {
       li.setPointerCapture(pointerId);
     } catch {
@@ -508,8 +549,15 @@ function startPointerDrag(event, li, todoId) {
 
   if (touch) longTimer = window.setTimeout(arm, LONG_MS);
 
+  const onTouchMove = (touchEvent) => {
+    if (!armed || !touchEvent.cancelable) return;
+    touchEvent.preventDefault();
+  };
+
   const onMove = (moveEvent) => {
     if (moveEvent.pointerId != null && moveEvent.pointerId !== pointerId) return;
+    lastX = moveEvent.clientX;
+    lastY = moveEvent.clientY;
     if (!armed) {
       const dx = Math.abs(moveEvent.clientX - startX);
       const dy = Math.abs(moveEvent.clientY - startY);
@@ -519,33 +567,43 @@ function startPointerDrag(event, li, todoId) {
       }
       return;
     }
+    if (moveEvent.cancelable) moveEvent.preventDefault();
+    const adx = Math.abs(moveEvent.clientX - startX);
+    const ady = Math.abs(moveEvent.clientY - startY);
     if (!dragging) {
-      if (Math.abs(moveEvent.clientY - startY) < 5) return;
+      if (adx < 4 && ady < 4) return;
       dragging = true;
       li.classList.add('dragging');
       document.body.classList.add('is-dragging');
     }
-    moveEvent.preventDefault();
     resolveTarget(moveEvent.clientX, moveEvent.clientY);
+    if (!autoScrollTimer) autoScrollTimer = window.requestAnimationFrame(tickAutoScroll);
+  };
+
+  const onPointerCancel = (cancelEvent) => {
+    // iOS cancels the pointer when it steals a vertical pan. Keep the armed
+    // drag alive and finish on touchend instead.
+    if (touch && armed) return;
+    onUp(cancelEvent);
   };
 
   const onUp = async (upEvent) => {
-    if (upEvent.pointerId != null && upEvent.pointerId !== pointerId) return;
+    if (finished) return;
+    if (upEvent?.pointerId != null && upEvent.pointerType && upEvent.pointerId !== pointerId) return;
     finished = true;
+    const moved =
+      Math.abs((upEvent?.clientY ?? lastY) - startY) >= 4 ||
+      Math.abs((upEvent?.clientX ?? lastX) - startX) >= 4;
     detach();
-    if (!armed) {
-      li.classList.remove('drag-armed', 'dragging');
-      document.body.classList.remove('is-dragging');
-      clearDropMarkers();
-      return;
-    }
-    if (upEvent.type === 'pointerup' && Math.abs(upEvent.clientY - startY) >= 5) {
-      dragging = true;
-      resolveTarget(upEvent.clientX, upEvent.clientY);
-    }
     li.classList.remove('drag-armed', 'dragging');
     document.body.classList.remove('is-dragging');
     clearDropMarkers();
+    if (scroller) scroller.style.touchAction = '';
+    if (!armed) return;
+    if (moved) {
+      dragging = true;
+      resolveTarget(upEvent?.clientX ?? lastX, upEvent?.clientY ?? lastY);
+    }
     if (dragging && target) {
       await reorderByDrop(todoId, target.id, target.after);
     }
@@ -553,7 +611,10 @@ function startPointerDrag(event, li, todoId) {
 
   window.addEventListener('pointermove', onMove, { passive: false });
   window.addEventListener('pointerup', onUp);
-  window.addEventListener('pointercancel', onUp);
+  window.addEventListener('pointercancel', onPointerCancel);
+  document.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+  document.addEventListener('touchend', onUp, true);
+  document.addEventListener('touchcancel', onUp, true);
 }
 
 async function reorderByDrop(dragId, targetId, after = false) {

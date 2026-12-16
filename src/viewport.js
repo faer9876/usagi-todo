@@ -71,7 +71,7 @@ export function bindAppViewport() {
         event.preventDefault();
         return;
       }
-      if (!isScrollableTarget(event.target)) {
+      if (document.documentElement.classList.contains('is-reorder') || !isScrollableTarget(event.target)) {
         event.preventDefault();
       }
     },

@@ -2111,12 +2111,15 @@ export function initChatUi({
   function pinChatToKeyboard() {
     if (!panelOpen && !standaloneWindow) return;
     if (!els.roomView || els.roomView.classList.contains('hidden')) return;
-    try {
-      window.scrollTo(0, 0);
-      document.documentElement.scrollTop = 0;
-      if (document.body) document.body.scrollTop = 0;
-    } catch {
-      /* ignore */
+    // Scrolling the window while the field is focused dismisses the iOS keyboard.
+    if (!isComposing()) {
+      try {
+        window.scrollTo(0, 0);
+        document.documentElement.scrollTop = 0;
+        if (document.body) document.body.scrollTop = 0;
+      } catch {
+        /* ignore */
+      }
     }
     if (els.messages) {
       els.messages.scrollTop = els.messages.scrollHeight;
@@ -2135,12 +2138,23 @@ export function initChatUi({
     }, 60);
   }
 
+  function keepChatInputFocus() {
+    const input = els.input;
+    if (!input) return;
+    try {
+      input.focus({ preventScroll: true });
+    } catch {
+      input.focus();
+    }
+  }
+
   async function sendComposerText() {
     if (!peer) return;
     const text = els.input?.value?.trim();
     if (!text) return;
     els.input.value = '';
     resizeChatInput();
+    keepChatInputFocus();
     const replyToId = takeReplyToId();
     const clientMsgId = uid();
     const me = sessionMe();
@@ -2157,6 +2171,7 @@ export function initChatUi({
     };
     appendMessage(optimistic, true);
     seenMsgIds.add(optimistic.id);
+    keepChatInputFocus();
     try {
       const { message } = await sendMessage({
         peer_id: peer.id,
@@ -2172,12 +2187,46 @@ export function initChatUi({
     } catch (err) {
       removeMessageById(optimistic.id);
       alert(err.message || '전송 실패');
+    } finally {
+      keepChatInputFocus();
     }
   }
 
-  els.composer?.addEventListener('submit', async (e) => {
+  const sendBtn = els.composer?.querySelector('.chat-send-btn');
+  let sendLock = false;
+  const sendComposerTextLocked = () => {
+    if (sendLock) return;
+    const text = els.input?.value?.trim();
+    if (!text) {
+      keepChatInputFocus();
+      return;
+    }
+    sendLock = true;
+    sendComposerText().finally(() => {
+      sendLock = false;
+    });
+  };
+  // preventDefault on pointerdown keeps the textarea focused (keyboard stays up).
+  // Click often does not fire after that, so send on pointerup.
+  sendBtn?.addEventListener(
+    'pointerdown',
+    (e) => {
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+  sendBtn?.addEventListener('pointerup', (e) => {
     e.preventDefault();
-    await sendComposerText();
+    sendComposerTextLocked();
+  });
+  sendBtn?.addEventListener('click', (e) => {
+    e.preventDefault();
+    sendComposerTextLocked();
+  });
+
+  els.composer?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    sendComposerTextLocked();
   });
 
   els.replyCancel?.addEventListener('click', (e) => {
@@ -2205,7 +2254,7 @@ export function initChatUi({
     if (e.key !== 'Enter') return;
     if (e.shiftKey) return;
     e.preventDefault();
-    sendComposerText();
+    sendComposerTextLocked();
   });
   document.documentElement.addEventListener('usagi:viewport', (event) => {
     if (!isComposing() && !event?.detail?.keyboardOpen) return;

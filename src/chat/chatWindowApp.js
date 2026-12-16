@@ -204,14 +204,16 @@ async function boot() {
 function startChatFocusBeacon() {
   let endpoint = '';
   let timer = 0;
+  const chatOnScreen = () =>
+    document.visibilityState === 'visible' && document.hasFocus();
   const send = (open) => {
-    const visible = Boolean(open) && document.visibilityState === 'visible';
+    const visible = Boolean(open) && chatOnScreen();
     if (visible && !endpoint) return;
     reportChatFocus({ open: visible, endpoint }).catch(() => {});
   };
   const loop = () => {
-    send(true);
-    timer = window.setTimeout(loop, 8000);
+    send(chatOnScreen());
+    timer = window.setTimeout(loop, chatOnScreen() ? 3000 : 8000);
   };
   navigator.serviceWorker?.ready
     .then((reg) => reg.pushManager.getSubscription())
@@ -220,12 +222,17 @@ function startChatFocusBeacon() {
       loop();
     })
     .catch(() => loop());
-  document.addEventListener('visibilitychange', () => {
-    send(document.visibilityState === 'visible');
-  });
+  document.addEventListener('visibilitychange', () => send(chatOnScreen()));
+  window.addEventListener('blur', () => send(false));
+  window.addEventListener('focus', () => send(true));
   window.addEventListener('pagehide', () => {
     if (timer) window.clearTimeout(timer);
+    timer = 0;
     send(false);
+  });
+  window.addEventListener('pageshow', () => {
+    send(true);
+    if (!timer) loop();
   });
 }
 

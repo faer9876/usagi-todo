@@ -621,7 +621,7 @@ function broadcast(event, payload, onlyUserIds = null) {
 
 /** userId -> { endpoint, at } while that device's chat window is visible. */
 const chatFocusByUser = new Map();
-const CHAT_FOCUS_MS = 20000;
+const CHAT_FOCUS_MS = 9000;
 
 function markChatFocus(userId, endpoint, open) {
   const key = String(userId || '');
@@ -657,12 +657,16 @@ function notifyChatPush(message) {
       typeof pushApi.chatPreviewBody === 'function'
         ? pushApi.chatPreviewBody(message)
         : String(message?.body || '새 메시지').slice(0, 120);
+    const skipEndpoint = focusedChatEndpoint(recipientId);
+    if (skipEndpoint) {
+      console.log('[chat push skip] chat window focused', String(recipientId).slice(0, 8));
+    }
     pushApi
       .sendChatToUser(recipientId, {
         title: `채팅 · ${name}`,
         body,
         peerId: senderId,
-        skipEndpoint: focusedChatEndpoint(recipientId),
+        skipEndpoint,
       })
       .catch((err) => console.error('[chat push]', err?.message || err));
   } catch (err) {

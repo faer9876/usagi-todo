@@ -1,5 +1,5 @@
 import { initChatUi, requireAppLogin } from './chatUi.js';
-import { fetchAppearanceRemote, getToken } from './api.js';
+import { fetchAppearanceRemote, getToken, reportChatFocus } from './api.js';
 import { bindAppViewport } from '../viewport.js';
 import { initAppearancePrefs } from '../theme.js';
 import { registerNotifyServiceWorker, setupWebPush, showWebNotification } from '../webNotify.js';
@@ -182,13 +182,50 @@ async function boot() {
   navigator.serviceWorker?.addEventListener('message', (event) => {
     const data = event.data || {};
     if (data.type !== 'usagi-notify-click') return;
-    const peerId = data.peer_id || '';
+    let peerId = data.peer_id || '';
+    if (!peerId && data.url) {
+      try {
+        peerId = new URL(data.url, window.location.href).searchParams.get('peer') || '';
+      } catch {
+        peerId = '';
+      }
+    }
     if (peerId) chat.openPeerById(peerId);
     else chat.openPanel?.();
   });
 
+  if (!api) startChatFocusBeacon();
+
   window.addEventListener('beforeunload', () => {
     chat.stop?.();
+  });
+}
+
+function startChatFocusBeacon() {
+  let endpoint = '';
+  let timer = 0;
+  const send = (open) => {
+    const visible = Boolean(open) && document.visibilityState === 'visible';
+    if (visible && !endpoint) return;
+    reportChatFocus({ open: visible, endpoint }).catch(() => {});
+  };
+  const loop = () => {
+    send(true);
+    timer = window.setTimeout(loop, 8000);
+  };
+  navigator.serviceWorker?.ready
+    .then((reg) => reg.pushManager.getSubscription())
+    .then((sub) => {
+      endpoint = sub?.endpoint || '';
+      loop();
+    })
+    .catch(() => loop());
+  document.addEventListener('visibilitychange', () => {
+    send(document.visibilityState === 'visible');
+  });
+  window.addEventListener('pagehide', () => {
+    if (timer) window.clearTimeout(timer);
+    send(false);
   });
 }
 

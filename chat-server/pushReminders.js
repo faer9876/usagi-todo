@@ -187,7 +187,7 @@ function initPushReminders({ db, dataDir, nowIso }) {
     const kind = type || 'todo-remind';
     const navigate =
       kind === 'chat'
-        ? `${base}/chat-window.html${peerId ? `?peer=${encodeURIComponent(peerId)}` : ''}`
+        ? `${base}/?chat=${encodeURIComponent(peerId || '')}`
         : `${base}/`;
     const icon = `${base}/assets/pwa/icon-192.png`;
     const notifTitle = String(title || 'Usagi Todo').slice(0, 80) || 'Usagi Todo';
@@ -238,7 +238,7 @@ function initPushReminders({ db, dataDir, nowIso }) {
     return kind;
   }
 
-  async function sendChatToUser(userId, { title, body, peerId } = {}) {
+  async function sendChatToUser(userId, { title, body, peerId, skipEndpoint } = {}) {
     return sendToUser(
       userId,
       notificationPayload({
@@ -247,17 +247,20 @@ function initPushReminders({ db, dataDir, nowIso }) {
         peerId: peerId || null,
         type: 'chat',
         tag: peerId ? `chat-${peerId}` : `chat-${Date.now()}`,
-      })
+      }),
+      { skipEndpoint }
     );
   }
 
-  async function sendToUser(userId, payload) {
+  async function sendToUser(userId, payload, { skipEndpoint } = {}) {
     const devices = listDevices.all(userId);
     if (!devices.length) return { sent: 0, removed: 0, devices: 0 };
     let sent = 0;
     let removed = 0;
     const body = JSON.stringify(payload);
+    const skip = skipEndpoint ? String(skipEndpoint) : '';
     for (const device of devices) {
+      if (skip && device.endpoint === skip && payload?.type === 'chat') continue;
       const subscription = {
         endpoint: device.endpoint,
         keys: { p256dh: device.p256dh, auth: device.auth },

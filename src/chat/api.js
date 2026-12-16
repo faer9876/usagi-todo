@@ -192,6 +192,16 @@ export async function heartbeat() {
   return request('/presence/heartbeat', { method: 'POST', body: '{}' });
 }
 
+export async function reportChatFocus({ open, endpoint } = {}) {
+  return request('/presence/chat-focus', {
+    method: 'POST',
+    body: JSON.stringify({
+      open: Boolean(open),
+      endpoint: endpoint || '',
+    }),
+  });
+}
+
 export async function syncChat({ inbox_after, peer_id, messages_after } = {}) {
   return request('/sync', {
     method: 'POST',

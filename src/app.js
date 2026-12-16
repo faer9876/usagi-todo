@@ -63,7 +63,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.77';
+const APP_VERSION = '1.6.78';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -1982,6 +1982,18 @@ function applyStandaloneClass() {
   document.body?.classList.toggle('is-pwa', standalone);
 }
 
+function consumeChatLaunch() {
+  const params = new URLSearchParams(window.location.search);
+  let peer = params.get('chat') || params.get('peer') || '';
+  if (!peer && window.location.hash) {
+    const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    peer = hash.get('chat') || hash.get('peer') || '';
+  }
+  if (!peer || window.location.pathname.includes('chat-window')) return false;
+  window.location.replace(`./chat-window.html?peer=${encodeURIComponent(peer)}`);
+  return true;
+}
+
 function setupPwaInstallBanner() {
   const banner = document.getElementById('pwaInstallBanner');
   const dismiss = document.getElementById('pwaInstallDismiss');
@@ -2006,6 +2018,7 @@ function setupPwaInstallBanner() {
 }
 
 async function init() {
+  if (consumeChatLaunch()) return;
   applyStandaloneClass();
   bindAppViewport();
   setupPwaInstallBanner();
@@ -2235,9 +2248,19 @@ async function init() {
   navigator.serviceWorker?.addEventListener('message', (event) => {
     const data = event.data || {};
     if (data.type !== 'usagi-notify-click') return;
-    chat.openPeerById?.(data.peer_id).catch?.(() => {
-      chat.openPanel?.();
-    });
+    let peerId = data.peer_id || '';
+    if (!peerId && data.url) {
+      try {
+        peerId = new URL(data.url, window.location.href).searchParams.get('peer') || '';
+      } catch {
+        peerId = '';
+      }
+    }
+    if (peerId) {
+      chat.openPeerById?.(peerId).catch?.(() => {});
+      return;
+    }
+    if (data.url) window.location.assign(data.url);
   });
 
   if (api?.onUpdateProgress) {

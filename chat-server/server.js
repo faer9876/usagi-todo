@@ -619,7 +619,32 @@ function broadcast(event, payload, onlyUserIds = null) {
   }
 }
 
-/** Push chat to recipient devices even if another session (e.g. PC) is online. */
+/** userId -> { endpoint, at } while that device's chat window is visible. */
+const chatFocusByUser = new Map();
+const CHAT_FOCUS_MS = 20000;
+
+function markChatFocus(userId, endpoint, open) {
+  const key = String(userId || '');
+  if (!key) return;
+  if (!open || !endpoint) {
+    chatFocusByUser.delete(key);
+    return;
+  }
+  chatFocusByUser.set(key, { endpoint: String(endpoint), at: Date.now() });
+}
+
+function focusedChatEndpoint(userId) {
+  const row = chatFocusByUser.get(String(userId || ''));
+  if (!row) return '';
+  if (Date.now() - row.at > CHAT_FOCUS_MS) {
+    chatFocusByUser.delete(String(userId));
+    return '';
+  }
+  return row.endpoint || '';
+}
+
+/** Push chat to recipient devices even if another session (e.g. PC) is online.
+ *  Skip only the device that currently has the chat window on screen. */
 function notifyChatPush(message) {
   try {
     const recipientId = message?.recipient_id;
@@ -637,6 +662,7 @@ function notifyChatPush(message) {
         title: `채팅 · ${name}`,
         body,
         peerId: senderId,
+        skipEndpoint: focusedChatEndpoint(recipientId),
       })
       .catch((err) => console.error('[chat push]', err?.message || err));
   } catch (err) {
@@ -941,6 +967,11 @@ app.post('/presence/heartbeat', requireAuth, (req, res) => {
     ok: true,
     users: listFriendsFor(req.user.id),
   });
+});
+
+app.post('/presence/chat-focus', requireAuth, (req, res) => {
+  markChatFocus(req.user.id, req.body?.endpoint, Boolean(req.body?.open));
+  res.json({ ok: true });
 });
 
 /** One round-trip poll: presence + inbox + optional peer deltas. */

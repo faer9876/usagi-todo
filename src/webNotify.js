@@ -241,6 +241,8 @@ export async function showWebNotification(title, body = '', meta = {}) {
     data: {
       url: meta.url || './',
       peer_id: meta.peer_id || null,
+      type: meta.type || (meta.peer_id ? 'chat' : 'todo'),
+      tag: meta.tag || 'usagi-todo',
     },
   };
 

@@ -127,10 +127,14 @@ async function boot() {
           });
           return;
         }
+        const peerId = meta?.peer_id || '';
         await showWebNotification(title, body || '', {
-          peer_id: meta?.peer_id || null,
-          tag: meta?.peer_id ? `chat-${meta.peer_id}` : 'usagi-chat',
-          url: './chat-window.html',
+          peer_id: peerId || null,
+          tag: peerId ? `chat-${peerId}` : 'usagi-chat',
+          type: 'chat',
+          url: peerId
+            ? `./chat-window.html?peer=${encodeURIComponent(peerId)}`
+            : './chat-window.html',
         });
       } catch {
         /* ignore */
@@ -171,6 +175,14 @@ async function boot() {
 
   api?.onChatOpenPeer?.((payload) => {
     const peerId = payload?.peer_id || '';
+    if (peerId) chat.openPeerById(peerId);
+    else chat.openPanel?.();
+  });
+
+  navigator.serviceWorker?.addEventListener('message', (event) => {
+    const data = event.data || {};
+    if (data.type !== 'usagi-notify-click') return;
+    const peerId = data.peer_id || '';
     if (peerId) chat.openPeerById(peerId);
     else chat.openPanel?.();
   });

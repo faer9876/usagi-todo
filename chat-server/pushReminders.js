@@ -184,9 +184,12 @@ function initPushReminders({ db, dataDir, nowIso }) {
     type = 'todo-remind',
   }) {
     const base = String(PUBLIC_BASE).replace(/\/$/, '');
-    const navigate = `${base}/`;
-    const icon = `${base}/assets/pwa/icon-192.png`;
     const kind = type || 'todo-remind';
+    const navigate =
+      kind === 'chat'
+        ? `${base}/chat-window.html${peerId ? `?peer=${encodeURIComponent(peerId)}` : ''}`
+        : `${base}/`;
+    const icon = `${base}/assets/pwa/icon-192.png`;
     const notifTitle = String(title || 'Usagi Todo').slice(0, 80) || 'Usagi Todo';
     const notifBody = String(
       body || (kind === 'chat' ? '새 메시지' : '일정 알림')

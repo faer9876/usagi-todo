@@ -2100,11 +2100,33 @@ export function initChatUi({
   });
 
   function resizeChatInput() {
-    if (!els.input) return;
-    els.input.style.height = 'auto';
-    const measured = els.input.scrollHeight || 44;
-    const next = Math.min(140, Math.max(44, measured));
-    els.input.style.height = `${next}px`;
+    const input = els.input;
+    if (!input) return;
+    const mobile = document.documentElement.classList.contains('is-mobile-web');
+    const max = mobile ? 96 : 140;
+    const min = mobile ? 36 : 44;
+    const focused = document.activeElement === input;
+    let measured = min;
+    if (focused) {
+      // height:'auto' on a focused field makes iOS drop the keyboard.
+      const clone = input.cloneNode(true);
+      clone.value = input.value;
+      clone.style.position = 'absolute';
+      clone.style.left = '-9999px';
+      clone.style.height = 'auto';
+      clone.style.minHeight = '0';
+      clone.style.maxHeight = 'none';
+      clone.style.width = `${Math.max(1, input.getBoundingClientRect().width)}px`;
+      clone.style.visibility = 'hidden';
+      clone.style.pointerEvents = 'none';
+      (input.parentElement || document.body).appendChild(clone);
+      measured = clone.scrollHeight || min;
+      clone.remove();
+    } else {
+      input.style.height = 'auto';
+      measured = input.scrollHeight || min;
+    }
+    input.style.height = `${Math.min(max, Math.max(min, measured))}px`;
   }
 
   /** Keep latest messages visible above the on-screen keyboard. */
@@ -2148,13 +2170,19 @@ export function initChatUi({
     }
   }
 
+  let holdKeyboardUntil = 0;
+  function holdChatKeyboard() {
+    holdKeyboardUntil = Date.now() + 900;
+    keepChatInputFocus();
+  }
+
   async function sendComposerText() {
     if (!peer) return;
     const text = els.input?.value?.trim();
     if (!text) return;
     els.input.value = '';
+    holdChatKeyboard();
     resizeChatInput();
-    keepChatInputFocus();
     const replyToId = takeReplyToId();
     const clientMsgId = uid();
     const me = sessionMe();
@@ -2188,7 +2216,7 @@ export function initChatUi({
       removeMessageById(optimistic.id);
       alert(err.message || '전송 실패');
     } finally {
-      keepChatInputFocus();
+      holdChatKeyboard();
     }
   }
 
@@ -2209,8 +2237,21 @@ export function initChatUi({
   // preventDefault on pointerdown keeps the textarea focused (keyboard stays up).
   // Click often does not fire after that, so send on pointerup.
   sendBtn?.addEventListener(
+    'touchstart',
+    (e) => {
+      e.preventDefault();
+    },
+    { passive: false }
+  );
+  sendBtn?.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    holdChatKeyboard();
+    sendComposerTextLocked();
+  });
+  sendBtn?.addEventListener(
     'pointerdown',
     (e) => {
+      if (e.pointerType === 'touch') return;
       e.preventDefault();
     },
     { passive: false }
@@ -2245,10 +2286,16 @@ export function initChatUi({
 
   els.input?.addEventListener('input', () => {
     resizeChatInput();
-    if (isComposing()) schedulePinChatToKeyboard();
   });
   els.input?.addEventListener('focus', () => {
     schedulePinChatToKeyboard();
+  });
+  els.input?.addEventListener('blur', () => {
+    if (Date.now() > holdKeyboardUntil) return;
+    setTimeout(() => {
+      if (Date.now() > holdKeyboardUntil) return;
+      keepChatInputFocus();
+    }, 0);
   });
   els.input?.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;

@@ -63,7 +63,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.75';
+const APP_VERSION = '1.6.77';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -2032,9 +2032,14 @@ async function init() {
           api.testNotify(`${title}${body ? `: ${body}` : ''}`);
           return;
         }
+        const peerId = meta?.peer_id || '';
         await showWebNotification(title, body || '', {
-          peer_id: meta?.peer_id || null,
-          tag: meta?.peer_id ? `chat-${meta.peer_id}` : 'usagi-chat',
+          peer_id: peerId || null,
+          tag: peerId ? `chat-${peerId}` : 'usagi-chat',
+          type: 'chat',
+          url: peerId
+            ? `./chat-window.html?peer=${encodeURIComponent(peerId)}`
+            : './chat-window.html',
         });
       } catch {
         /* ignore */
@@ -2226,6 +2231,14 @@ async function init() {
       });
     });
   }
+
+  navigator.serviceWorker?.addEventListener('message', (event) => {
+    const data = event.data || {};
+    if (data.type !== 'usagi-notify-click') return;
+    chat.openPeerById?.(data.peer_id).catch?.(() => {
+      chat.openPanel?.();
+    });
+  });
 
   if (api?.onUpdateProgress) {
     api.onUpdateProgress((payload) => {

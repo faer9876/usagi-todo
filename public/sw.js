@@ -1,5 +1,5 @@
 /* Usagi Todo service worker — always show a notification on push (iOS silent-push safe) */
-const SW_VERSION = 'usagi-sw-v15-sharp-avatar';
+const SW_VERSION = 'usagi-sw-v16-chat-open';
 
 function assetUrl(rel) {
   try {
@@ -51,32 +51,62 @@ self.addEventListener('push', (event) => {
           peer_id: data.peer_id || n.data?.peer_id || null,
           todo_id: data.todo_id || n.data?.todo_id || null,
           type: data.type || n.data?.type || 'push',
+          tag: data.tag || n.tag || '',
         },
       });
     })()
   );
 });
 
+function notificationTarget(data) {
+  const peerId = data?.peer_id ? String(data.peer_id) : '';
+  const type = String(data?.type || '');
+  const tag = String(data?.tag || '');
+  const isChat = type === 'chat' || Boolean(peerId) || tag.startsWith('chat-');
+  if (isChat) {
+    const url = new URL('chat-window.html', self.registration.scope);
+    if (peerId) url.searchParams.set('peer', peerId);
+    return { chat: true, peerId, url: url.href };
+  }
+  try {
+    return {
+      chat: false,
+      peerId: '',
+      url: new URL(data?.url || './', self.registration.scope).href,
+    };
+  } catch {
+    return { chat: false, peerId: '', url: self.registration.scope };
+  }
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = event.notification?.data?.url || self.registration.scope;
+  const target = notificationTarget(event.notification?.data || {});
   event.waitUntil(
     (async () => {
       const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-      for (const client of all) {
-        if ('focus' in client) {
-          await client.focus();
-          if (event.notification?.data?.peer_id && 'postMessage' in client) {
-            client.postMessage({
-              type: 'usagi-notify-click',
-              peer_id: event.notification.data.peer_id,
-            });
+      const existing = target.chat
+        ? all.find((client) => String(client.url || '').includes('chat-window.html')) || all[0]
+        : all[0];
+      if (existing) {
+        if (target.chat && 'navigate' in existing) {
+          try {
+            await existing.navigate(target.url);
+          } catch {
+            /* focus and tell the page instead */
           }
-          return;
         }
+        if ('focus' in existing) await existing.focus();
+        if (target.chat && target.peerId && 'postMessage' in existing) {
+          existing.postMessage({
+            type: 'usagi-notify-click',
+            peer_id: target.peerId,
+          });
+        }
+        return;
       }
       if (self.clients.openWindow) {
-        await self.clients.openWindow(targetUrl);
+        await self.clients.openWindow(target.url);
       }
     })()
   );

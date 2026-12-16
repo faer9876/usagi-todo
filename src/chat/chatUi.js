@@ -354,8 +354,12 @@ export function initChatUi({
   function replaceOptimisticMessage(msg) {
     if (!msg?.client_msg_id || !els.messages) return false;
     const want = String(msg.client_msg_id);
+    // Only remove local pending bubbles. Matching any bubble by client_msg_id
+    // deleted the already-rendered peer message on the next poll/SSE duplicate.
     const pending = Array.from(
-      els.messages.querySelectorAll('.chat-bubble[data-client-msg-id]')
+      els.messages.querySelectorAll(
+        '.chat-bubble.is-pending[data-client-msg-id], .chat-bubble[data-id^="local-"]'
+      )
     ).find((el) => el.dataset.clientMsgId === want);
     if (!pending) return false;
     const oldId = pending.dataset.id;
@@ -367,16 +371,22 @@ export function initChatUi({
   function handleIncomingMessage(msg) {
     if (!msg?.id) return;
     bumpInboxCursor(msg.created_at);
-    if (seenMsgIds.has(msg.id)) {
-      replaceOptimisticMessage(msg);
-      return;
-    }
     replaceOptimisticMessage(msg);
-    seenMsgIds.add(msg.id);
 
     const mine = msg.sender_id === sessionMe()?.id;
     const otherId = mine ? msg.recipient_id : msg.sender_id;
-    if (peer && otherId === peer.id) {
+    const inThisRoom = Boolean(peer && otherId === peer.id);
+
+    if (seenMsgIds.has(msg.id)) {
+      if (inThisRoom && els.messages && !els.messages.querySelector(`[data-id="${msg.id}"]`)) {
+        appendMessage(msg, mine);
+        if (msg.created_at) lastCreated = msg.created_at;
+      }
+      return;
+    }
+    seenMsgIds.add(msg.id);
+
+    if (inThisRoom) {
       appendMessage(msg, mine);
       if (msg.created_at) lastCreated = msg.created_at;
       if (!mine) {
@@ -1873,9 +1883,10 @@ export function initChatUi({
     for (const msg of inbox.messages || []) {
       if (!msg?.id || !msg.sender_id) continue;
       if (bumpCursor) bumpInboxCursor(msg.created_at);
-      seenMsgIds.add(msg.id);
       if (myId && msg.sender_id === myId) continue;
       if (isViewingPeer(msg.sender_id)) {
+        // Ensure the open room shows the bubble; do not only mark seen.
+        handleIncomingMessage(msg);
         markRead(msg.sender_id).catch(() => {});
         continue;
       }

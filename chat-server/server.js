@@ -621,7 +621,7 @@ function broadcast(event, payload, onlyUserIds = null) {
 
 /** userId -> { endpoint, at } while that device's chat window is visible. */
 const chatFocusByUser = new Map();
-const CHAT_FOCUS_MS = 9000;
+const CHAT_FOCUS_MS = 12000;
 
 function markChatFocus(userId, endpoint, open) {
   const key = String(userId || '');

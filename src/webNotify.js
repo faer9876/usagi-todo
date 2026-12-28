@@ -22,6 +22,19 @@ export function isWebPushSupported() {
   );
 }
 
+export async function hasActivePushSubscription() {
+  if (!isWebPushSupported()) return false;
+  try {
+    const reg =
+      (await navigator.serviceWorker?.getRegistration?.('./')) ||
+      (await navigator.serviceWorker?.ready);
+    const sub = await reg?.pushManager?.getSubscription?.();
+    return Boolean(sub?.endpoint);
+  } catch {
+    return false;
+  }
+}
+
 export async function registerNotifyServiceWorker() {
   if (!('serviceWorker' in navigator)) return null;
   if (swRegPromise) return swRegPromise;

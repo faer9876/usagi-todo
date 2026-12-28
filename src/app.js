@@ -47,6 +47,7 @@ import {
   showWebNotification,
   setupWebPush,
   requestServerPushTest,
+  hasActivePushSubscription,
 } from './webNotify.js';
 
 const api = window.usagiTodo;
@@ -63,7 +64,7 @@ const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
 const CLOUD_BG_NAME = '__cloud__';
 const DEFAULT_BG_NAME = '__default__';
 const DEFAULT_COLOR = '#F0C94A';
-const APP_VERSION = '1.6.81';
+const APP_VERSION = '1.6.82';
 const DEFAULT_FOOTER_TEXT =
   '이야 야하야하 우나~ 핫하하! 우나~ 이 야하 뿌릿뿌릿 야하 이야 야다야다';
 const PRESET_COLORS = [
@@ -1866,9 +1867,12 @@ async function checkWebReminders() {
     if (!due) continue;
 
     if (due === 'due') {
-      await showWebNotification('Usagi Todo', todo.title || '일정 알림', {
-        tag: `todo-${todo.id}`,
-      });
+      const serverPushActive = Boolean(getToken()) && (await hasActivePushSubscription());
+      if (!serverPushActive) {
+        await showWebNotification('Usagi Todo', todo.title || '일정 알림', {
+          tag: `todo-${todo.id}`,
+        });
+      }
     }
     // missed: mark handled without notifying (past schedule added later, etc.)
     changed = true;
@@ -2045,6 +2049,8 @@ async function init() {
           api.testNotify(`${title}${body ? `: ${body}` : ''}`);
           return;
         }
+        const serverPushActive = Boolean(getToken()) && (await hasActivePushSubscription());
+        if (serverPushActive) return;
         const peerId = meta?.peer_id || '';
         await showWebNotification(title, body || '', {
           peer_id: peerId || null,

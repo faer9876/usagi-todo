@@ -1,5 +1,22 @@
 /* Usagi Todo service worker — always show a notification on push (iOS silent-push safe) */
-const SW_VERSION = 'usagi-sw-v19-read-receipt';
+const SW_VERSION = 'usagi-sw-v20-notify-dedup';
+const recentNotifByKey = new Map();
+const NOTIF_DEDUP_MS = 6000;
+
+function recordNotifKey(tag, body) {
+  const key = `${String(tag || '')}|${String(body || '')}`;
+  const now = Date.now();
+  recentNotifByKey.set(key, now);
+  for (const [k, ts] of recentNotifByKey.entries()) {
+    if (now - ts > NOTIF_DEDUP_MS) recentNotifByKey.delete(k);
+  }
+}
+
+function isRecentNotif(tag, body) {
+  const key = `${String(tag || '')}|${String(body || '')}`;
+  const ts = recentNotifByKey.get(key);
+  return Boolean(ts && Date.now() - ts < NOTIF_DEDUP_MS);
+}
 
 function assetUrl(rel) {
   try {
@@ -39,6 +56,7 @@ self.addEventListener('push', (event) => {
       const tag = data.tag || n.tag || `usagi-${Date.now()}`;
       const navigate = data.url || n.navigate || self.registration.scope;
 
+      recordNotifKey(tag, body);
       await self.registration.showNotification(title, {
         body,
         icon,
@@ -135,12 +153,16 @@ self.addEventListener('notificationclick', (event) => {
 self.addEventListener('message', (event) => {
   const data = event.data || {};
   if (data.type !== 'usagi-notify') return;
+  const tag = data.tag || `usagi-${Date.now()}`;
+  const body = data.body || '';
+  if (isRecentNotif(tag, body)) return;
+  recordNotifKey(tag, body);
   event.waitUntil(
     self.registration.showNotification(data.title || 'Usagi Todo', {
-      body: data.body || '',
+      body,
       icon: data.icon || assetUrl('assets/pwa/icon-192.png'),
       badge: data.icon || assetUrl('assets/pwa/icon-192.png'),
-      tag: data.tag || `usagi-${Date.now()}`,
+      tag,
       renotify: true,
       data: data.data || { url: self.registration.scope },
     })

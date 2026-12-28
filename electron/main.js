@@ -8,6 +8,7 @@ const {
   dialog,
   net,
   session,
+  screen,
 } = require('electron');
 const path = require('path');
 const fs = require('fs');
@@ -930,15 +931,51 @@ function getChatWindowUrl(peerId) {
 }
 
 function getChatWindowBoundsBesideMain() {
-  const fallback = { width: 420, height: 700, x: undefined, y: undefined };
-  if (!mainWindow || mainWindow.isDestroyed()) return fallback;
+  const width = 420;
+  const height = 700;
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const centered = {
+    width: Math.min(width, workArea.width),
+    height: Math.min(height, workArea.height),
+    x: Math.round(workArea.x + (workArea.width - Math.min(width, workArea.width)) / 2),
+    y: Math.round(workArea.y + (workArea.height - Math.min(height, workArea.height)) / 2),
+  };
+  if (
+    !mainWindow ||
+    mainWindow.isDestroyed() ||
+    mainWindow.isMinimized() ||
+    !mainWindow.isVisible()
+  ) {
+    return centered;
+  }
   const b = mainWindow.getBounds();
+  if (
+    !Number.isFinite(b.x) ||
+    !Number.isFinite(b.y) ||
+    b.x <= -10000 ||
+    b.y <= -10000 ||
+    b.width < 200 ||
+    b.height < 200
+  ) {
+    return centered;
+  }
   const gap = 8;
+  const displayArea = screen.getDisplayMatching(b).workArea;
+  const nextWidth = Math.max(360, Math.min(b.width, displayArea.width));
+  const nextHeight = Math.max(500, Math.min(b.height, displayArea.height));
+  let x = b.x + b.width + gap;
+  if (x + nextWidth > displayArea.x + displayArea.width) {
+    x = Math.max(displayArea.x, b.x - nextWidth - gap);
+  }
+  const y = Math.max(
+    displayArea.y,
+    Math.min(b.y, displayArea.y + displayArea.height - nextHeight)
+  );
   return {
-    width: b.width,
-    height: b.height,
-    x: b.x + b.width + gap,
-    y: b.y,
+    width: nextWidth,
+    height: nextHeight,
+    x,
+    y,
   };
 }
 
@@ -953,15 +990,42 @@ function placeChatWindowBesideMain() {
   });
 }
 
+function bringWindowToFront(win) {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  if (typeof app.focus === 'function') {
+    try {
+      app.focus({ steal: true });
+    } catch {
+      /* ignore */
+    }
+  }
+  if (process.platform === 'win32') {
+    try {
+      win.setAlwaysOnTop(true, 'screen-saver');
+      win.moveTop();
+      win.focus();
+      win.setAlwaysOnTop(false);
+    } catch {
+      win.focus();
+    }
+  } else {
+    win.focus();
+  }
+}
+
 function focusChatWindow(peerId) {
   if (!chatWindow || chatWindow.isDestroyed()) {
     createChatWindow(peerId);
     return;
   }
   if (chatWindow.isMinimized()) chatWindow.restore();
-  placeChatWindowBesideMain();
-  chatWindow.show();
-  chatWindow.focus();
+  const cur = chatWindow.getBounds();
+  if (cur.x <= -10000 || cur.y <= -10000 || cur.width < 200 || cur.height < 200) {
+    placeChatWindowBesideMain();
+  }
+  bringWindowToFront(chatWindow);
   if (peerId) {
     chatWindow.webContents.send('chat:openPeer', { peer_id: String(peerId) });
   }
@@ -1005,7 +1069,7 @@ function createChatWindow(peerId) {
   }
   chatWindow.once('ready-to-show', () => {
     placeChatWindowBesideMain();
-    chatWindow.show();
+    bringWindowToFront(chatWindow);
   });
   chatWindow.on('closed', () => {
     chatWindow = null;
@@ -1033,6 +1097,8 @@ function focusMainWindow() {
   }
 }
 
+const activeNotifications = new Set();
+
 function showAppNotification({ title, body, peerId } = {}) {
   if (!Notification.isSupported()) {
     return { ok: false };
@@ -1042,13 +1108,19 @@ function showAppNotification({ title, body, peerId } = {}) {
     body: body || '',
     silent: false,
   });
+  activeNotifications.add(n);
+  const cleanup = () => activeNotifications.delete(n);
+  n.on('close', cleanup);
+  n.on('failed', cleanup);
   n.on('click', () => {
+    cleanup();
     if (peerId) {
       focusChatWindow(peerId);
       return;
     }
     focusMainWindow();
   });
+  setTimeout(cleanup, 60 * 1000);
   n.show();
   return { ok: true };
 }

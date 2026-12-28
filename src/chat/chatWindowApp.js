@@ -2,7 +2,12 @@ import { initChatUi, requireAppLogin } from './chatUi.js';
 import { fetchAppearanceRemote, getToken, reportChatFocus } from './api.js';
 import { bindAppViewport } from '../viewport.js';
 import { initAppearancePrefs } from '../theme.js';
-import { registerNotifyServiceWorker, setupWebPush, showWebNotification } from '../webNotify.js';
+import {
+  registerNotifyServiceWorker,
+  setupWebPush,
+  showWebNotification,
+  hasActivePushSubscription,
+} from '../webNotify.js';
 
 const api = window.usagiTodo;
 const LOGO_CACHE_KEY = 'usagi-todo-logo-data';
@@ -114,12 +119,10 @@ async function boot() {
     externalWindow: false,
     standaloneWindow: true,
     notify: async (title, body, meta = {}) => {
-      if (!document.hidden && !api) {
-        /* still allow OS banner when backgrounded; skip if focused on mobile */
-        return;
-      }
       try {
         if (api?.showNotify) {
+          // PC: skip OS notification when user is actively viewing the chat window.
+          if (!document.hidden && document.hasFocus()) return;
           api.showNotify({
             title,
             body: body || '',
@@ -127,6 +130,10 @@ async function boot() {
           });
           return;
         }
+        // Mobile / Web: skip while chat window is visible on screen.
+        if (document.visibilityState === 'visible') return;
+        // Skip local notification when server Web Push is active (prevents duplicate alerts).
+        if (getToken() && (await hasActivePushSubscription())) return;
         const peerId = meta?.peer_id || '';
         await showWebNotification(title, body || '', {
           peer_id: peerId || null,
@@ -204,26 +211,30 @@ async function boot() {
 function startChatFocusBeacon() {
   let endpoint = '';
   let timer = 0;
-  const chatOnScreen = () =>
-    document.visibilityState === 'visible' && document.hasFocus();
-  const send = (open) => {
+  const chatOnScreen = () => document.visibilityState === 'visible';
+  const ensureEndpoint = async () => {
+    if (endpoint) return endpoint;
+    try {
+      const reg = await navigator.serviceWorker?.ready;
+      const sub = await reg?.pushManager?.getSubscription?.();
+      endpoint = sub?.endpoint || '';
+    } catch {
+      /* ignore */
+    }
+    return endpoint;
+  };
+  const send = async (open) => {
     const visible = Boolean(open) && chatOnScreen();
-    if (visible && !endpoint) return;
-    reportChatFocus({ open: visible, endpoint }).catch(() => {});
+    const ep = await ensureEndpoint();
+    if (visible && !ep) return;
+    reportChatFocus({ open: visible, endpoint: ep }).catch(() => {});
   };
   const loop = () => {
     send(chatOnScreen());
     timer = window.setTimeout(loop, chatOnScreen() ? 3000 : 8000);
   };
-  navigator.serviceWorker?.ready
-    .then((reg) => reg.pushManager.getSubscription())
-    .then((sub) => {
-      endpoint = sub?.endpoint || '';
-      loop();
-    })
-    .catch(() => loop());
+  ensureEndpoint().finally(() => loop());
   document.addEventListener('visibilitychange', () => send(chatOnScreen()));
-  window.addEventListener('blur', () => send(false));
   window.addEventListener('focus', () => send(true));
   window.addEventListener('pagehide', () => {
     if (timer) window.clearTimeout(timer);

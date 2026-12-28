@@ -1,5 +1,5 @@
 /* Usagi Todo service worker — always show a notification on push (iOS silent-push safe) */
-const SW_VERSION = 'usagi-sw-v17-chat-open';
+const SW_VERSION = 'usagi-sw-v18-input-scroll';
 
 function assetUrl(rel) {
   try {

@@ -2127,6 +2127,8 @@ export function initChatUi({
       measured = input.scrollHeight || min;
     }
     input.style.height = `${Math.min(max, Math.max(min, measured))}px`;
+    // Show the scrollbar only when content exceeds the max height.
+    input.style.overflowY = measured > max + 1 ? 'auto' : 'hidden';
   }
 
   /** Keep latest messages visible above the on-screen keyboard. */

@@ -1783,7 +1783,7 @@ body.is-dragging * {
   line-height: 1.5;
   letter-spacing: -0.015em;
   padding: 10px 13px;
-  overflow-y: auto;
+  overflow-y: hidden;
   border-radius: 14px;
   background: #ffffff;
   border-color: rgba(196, 152, 58, 0.24);

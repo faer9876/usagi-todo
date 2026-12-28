@@ -390,8 +390,14 @@ export function initChatUi({
       appendMessage(msg, mine);
       if (msg.created_at) lastCreated = msg.created_at;
       if (!mine) {
-        clearPeerUnread(peer.id);
-        markRead(peer.id).catch(() => {});
+        // Only mark as read when the user can actually see the room.
+        if (isViewingPeer(peer.id)) {
+          clearPeerUnread(peer.id);
+          markRead(peer.id).catch(() => {});
+        } else {
+          markPeerUnread(peer.id, 1);
+          renderUsers();
+        }
       }
     } else if (!mine) {
       markPeerUnread(msg.sender_id, 1);
@@ -1870,8 +1876,10 @@ export function initChatUi({
       bumpInboxCursor(msg.created_at);
     }
     if (els.messages) els.messages.scrollTop = els.messages.scrollHeight;
-    await markRead(peer.id);
-    clearPeerUnread(peer.id);
+    if (isViewingPeer(peer.id)) {
+      await markRead(peer.id);
+      clearPeerUnread(peer.id);
+    }
     renderUsers();
     return lastAt;
   }
@@ -2285,6 +2293,15 @@ export function initChatUi({
   els.messages?.addEventListener('scroll', () => {
     if (isNearBottom()) clearNewMsgState();
   });
+
+  function markViewedPeerRead() {
+    if (!peer || !isViewingPeer(peer.id)) return;
+    clearPeerUnread(peer.id);
+    renderUsers();
+    markRead(peer.id).catch(() => {});
+  }
+  document.addEventListener('visibilitychange', markViewedPeerRead);
+  window.addEventListener('focus', markViewedPeerRead);
 
   els.input?.addEventListener('input', () => {
     resizeChatInput();

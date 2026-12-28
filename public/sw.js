@@ -1,5 +1,5 @@
 /* Usagi Todo service worker — always show a notification on push (iOS silent-push safe) */
-const SW_VERSION = 'usagi-sw-v18-input-scroll';
+const SW_VERSION = 'usagi-sw-v19-read-receipt';
 
 function assetUrl(rel) {
   try {
